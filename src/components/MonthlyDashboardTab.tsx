@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Transaction,
   WalletType,
@@ -17,6 +17,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   PieChart,
+  Trash2,
 } from 'lucide-react';
 
 interface MonthlyDashboardTabProps {
@@ -26,15 +27,32 @@ interface MonthlyDashboardTabProps {
 
 export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
   transactions,
+  onDeleteTransaction,
 }) => {
   const currentDate = new Date();
+  const currentYear = currentDate.getFullYear();
   const [selectedMonth, setSelectedMonth] = useState<number>(
     currentDate.getMonth() + 1
   );
-  const [selectedYear, setSelectedYear] = useState<number>(
-    currentDate.getFullYear()
-  );
+  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [filterCategory, setFilterCategory] = useState<string>('all');
+  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>([
+      currentYear - 1,
+      currentYear,
+      currentYear + 1,
+      selectedYear,
+    ]);
+    transactions.forEach((tx) => {
+      const y = Number(tx.date.split('-')[0]);
+      if (y && !Number.isNaN(y)) {
+        yearSet.add(y);
+      }
+    });
+    return Array.from(yearSet).sort((a, b) => a - b);
+  }, [transactions, currentYear, selectedYear]);
 
   // Month navigation
   const handlePrevMonth = () => {
@@ -56,23 +74,26 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
   };
 
   // Calculate monthly summary
-  const summary = calculateMonthlySummary(
-    transactions,
-    selectedMonth,
-    selectedYear
+  const summary = useMemo(
+    () => calculateMonthlySummary(transactions, selectedMonth, selectedYear),
+    [transactions, selectedMonth, selectedYear]
   );
 
   // Month transactions
-  const monthTransactions = transactions
-    .filter((tx) => {
-      const [y, m] = tx.date.split('-').map(Number);
-      return y === selectedYear && m === selectedMonth;
-    })
-    .filter((tx) => {
-      if (filterCategory === 'all') return true;
-      return tx.category === filterCategory;
-    })
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+  const monthTransactions = useMemo(
+    () =>
+      transactions
+        .filter((tx) => {
+          const [y, m] = tx.date.split('-').map(Number);
+          return y === selectedYear && m === selectedMonth;
+        })
+        .filter((tx) => {
+          if (filterCategory === 'all') return true;
+          return tx.category === filterCategory;
+        })
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+    [transactions, selectedMonth, selectedYear, filterCategory]
+  );
 
   const monthObj = THAI_MONTHS.find((m) => m.value === selectedMonth);
   const monthName = monthObj ? monthObj.name : `เดือนที่ ${selectedMonth}`;
@@ -133,7 +154,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             className="px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 cursor-pointer focus:outline-none focus:border-slate-400"
           >
-            {[selectedYear - 1, selectedYear, selectedYear + 1].map((yr) => (
+            {availableYears.map((yr) => (
               <option key={yr} value={yr}>
                 พ.ศ. {yr + 543}
               </option>
@@ -369,7 +390,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-right flex-shrink-0">
+                  <div className="flex items-center gap-2.5 flex-shrink-0">
                     <span
                       className={`text-xs sm:text-sm font-bold ${
                         isIncome ? 'text-emerald-600' : 'text-rose-600'
@@ -380,6 +401,37 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
                         minimumFractionDigits: 2,
                       })}
                     </span>
+
+                    {deleteConfirmId === tx.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onDeleteTransaction(tx.id);
+                            setDeleteConfirmId(null);
+                          }}
+                          className="px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer"
+                        >
+                          ยืนยัน
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(null)}
+                          className="px-2 py-0.5 text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 rounded cursor-pointer"
+                        >
+                          ยกเลิก
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteConfirmId(tx.id)}
+                        title="ลบรายการ"
+                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );

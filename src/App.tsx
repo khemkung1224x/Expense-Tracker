@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Transaction } from './types';
 import {
   loadStoredTransactions,
@@ -48,9 +48,20 @@ export default function App() {
     setToasts((prev) => [...prev, { id, type, text }]);
   }, []);
 
-  const dismissToast = (id: string) => {
+  const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
+
+  // Track pending background re-sync timer to prevent race conditions on rapid edits
+  const resyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resyncTimerRef.current) {
+        clearTimeout(resyncTimerRef.current);
+      }
+    };
+  }, []);
 
   // Ensure clean light theme and purge legacy mock storage keys
   useEffect(() => {
@@ -94,10 +105,10 @@ export default function App() {
 
         const data = await res.json();
         if (data.success && Array.isArray(data.transactions)) {
-          // If sheets has records, replace transactions state with live sheet records
+          // Always sync local state with live sheet records (including when sheet is empty)
+          setTransactions(data.transactions);
+          saveStoredTransactions(data.transactions);
           if (data.transactions.length > 0) {
-            setTransactions(data.transactions);
-            saveStoredTransactions(data.transactions);
             if (showNotification) {
               addToast(
                 'success',
@@ -128,6 +139,19 @@ export default function App() {
       }
     },
     [addToast]
+  );
+
+  const scheduleResync = useCallback(
+    (targetUrl: string) => {
+      if (resyncTimerRef.current) {
+        clearTimeout(resyncTimerRef.current);
+      }
+      resyncTimerRef.current = setTimeout(() => {
+        resyncTimerRef.current = null;
+        fetchTransactionsFromSheets(targetUrl, false);
+      }, 2000);
+    },
+    [fetchTransactionsFromSheets]
   );
 
   /**
@@ -178,9 +202,7 @@ export default function App() {
         );
 
         // Re-sync with Sheets in background to ensure 100% data consistency
-        setTimeout(() => {
-          fetchTransactionsFromSheets(webAppUrl, false);
-        }, 1200);
+        scheduleResync(webAppUrl);
       } catch (err: any) {
         console.warn('Google Sheets POST error:', err);
         addToast(
@@ -218,9 +240,7 @@ export default function App() {
           body: JSON.stringify({ action: 'delete', id }),
         });
         // Background re-sync
-        setTimeout(() => {
-          fetchTransactionsFromSheets(webAppUrl, false);
-        }, 1200);
+        scheduleResync(webAppUrl);
       } catch (e) {
         console.warn('Failed to delete on Google Sheets:', e);
       }

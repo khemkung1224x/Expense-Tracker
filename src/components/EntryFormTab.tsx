@@ -18,6 +18,7 @@ import {
   CheckCircle,
   Clock,
   Sparkles,
+  AlertCircle,
 } from 'lucide-react';
 
 interface EntryFormTabProps {
@@ -36,7 +37,7 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
   onOpenSheetsModal,
 }) => {
   // Form State
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = new Date().toLocaleDateString('en-CA');
   const [date, setDate] = useState<string>(todayStr);
   const [type, setType] = useState<TransactionType>('expense');
   const [title, setTitle] = useState<string>('');
@@ -44,6 +45,7 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [wallet, setWallet] = useState<WalletType>('เงินสด');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Quick Amount adders
   const quickAmounts = [50, 100, 500, 1000];
@@ -55,6 +57,7 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
   // Handle Switch Type
   const handleTypeChange = (newType: TransactionType) => {
     setType(newType);
+    setFormError(null);
     if (newType === 'income') {
       setCategory(INCOME_CATEGORIES[0]);
     } else {
@@ -67,13 +70,15 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
     e.preventDefault();
     const numAmount = parseFloat(amount);
     if (!numAmount || numAmount <= 0) {
-      alert('กรุณาระบุจำนวนเงินที่ถูกต้อง (มากกว่า 0)');
+      setFormError('กรุณาระบุจำนวนเงินที่ถูกต้อง (มากกว่า 0)');
       return;
     }
     if (!title.trim()) {
-      alert('กรุณาระบุชื่อรายการ');
+      setFormError('กรุณาระบุชื่อรายการ');
       return;
     }
+
+    setFormError(null);
 
     await onAddTransaction({
       date,
@@ -203,7 +208,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                 min="0"
                 placeholder="0.00"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 required
                 className={`w-full pl-11 pr-4 py-3 text-2xl sm:text-3xl font-bold rounded-xl border transition-all focus:outline-none focus:ring-2 ${
                   type === 'income'
@@ -225,6 +233,7 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                   onClick={() => {
                     const current = parseFloat(amount) || 0;
                     setAmount((current + q).toString());
+                    if (formError) setFormError(null);
                   }}
                   className="text-xs px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition-colors cursor-pointer"
                 >
@@ -234,7 +243,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
               {amount && (
                 <button
                   type="button"
-                  onClick={() => setAmount('')}
+                  onClick={() => {
+                    setAmount('');
+                    if (formError) setFormError(null);
+                  }}
                   className="text-xs px-2 py-1 text-slate-400 hover:text-rose-500 transition-colors ml-auto cursor-pointer"
                 >
                   ล้างค่า
@@ -253,7 +265,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
               type="text"
               placeholder={type === 'income' ? 'เช่น เงินเดือน, ค่าจ้างงานเสริม' : 'เช่น ข้าวเที่ยง, ค่าน้ำมัน, ช้อปปิ้ง'}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                if (formError) setFormError(null);
+              }}
               required
               className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
             />
@@ -263,7 +278,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                 <button
                   key={item}
                   type="button"
-                  onClick={() => setTitle(item)}
+                  onClick={() => {
+                    setTitle(item);
+                    if (formError) setFormError(null);
+                  }}
                   className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer transition-colors"
                 >
                   {item}
@@ -283,7 +301,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
               <input
                 type="date"
                 value={date}
-                onChange={(e) => setDate(e.target.value)}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  if (formError) setFormError(null);
+                }}
                 required
                 className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100 font-medium"
               />
@@ -345,6 +366,17 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
               <span>{WALLET_CONFIG[wallet].label}</span>
             </span>
           </div>
+
+          {/* Inline Validation Error */}
+          {formError && (
+            <div
+              role="alert"
+              className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2"
+            >
+              <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0" />
+              <span>{formError}</span>
+            </div>
+          )}
 
           {/* Submit Button */}
           <button

@@ -96,8 +96,6 @@ export function calculateAnnualSummary(
   transactions: Transaction[],
   year: number
 ): AnnualSummary {
-  const wallets: WalletType[] = ['SCB', 'BAAC', 'K+', 'เงินสด'];
-
   const initMonths = (): AnnualMonthSummary[] =>
     THAI_MONTHS.map((m) => ({
       month: m.value,
@@ -109,20 +107,42 @@ export function calculateAnnualSummary(
     }));
 
   const monthsTotal = initMonths();
+  const incomeByCategory: Record<string, number> = {};
+  const expenseByCategory: Record<string, number> = {};
 
-  const byWallet: Record<
-    WalletType,
-    {
-      totalIncome: number;
-      totalExpense: number;
-      netBalance: number;
-      months: AnnualMonthSummary[];
-    }
-  > = {
-    SCB: { totalIncome: 0, totalExpense: 0, netBalance: 0, months: initMonths() },
-    BAAC: { totalIncome: 0, totalExpense: 0, netBalance: 0, months: initMonths() },
-    'K+': { totalIncome: 0, totalExpense: 0, netBalance: 0, months: initMonths() },
-    เงินสด: { totalIncome: 0, totalExpense: 0, netBalance: 0, months: initMonths() },
+  const byWallet: AnnualSummary['byWallet'] = {
+    SCB: {
+      totalIncome: 0,
+      totalExpense: 0,
+      netBalance: 0,
+      months: initMonths(),
+      incomeByCategory: {},
+      expenseByCategory: {},
+    },
+    BAAC: {
+      totalIncome: 0,
+      totalExpense: 0,
+      netBalance: 0,
+      months: initMonths(),
+      incomeByCategory: {},
+      expenseByCategory: {},
+    },
+    'K+': {
+      totalIncome: 0,
+      totalExpense: 0,
+      netBalance: 0,
+      months: initMonths(),
+      incomeByCategory: {},
+      expenseByCategory: {},
+    },
+    เงินสด: {
+      totalIncome: 0,
+      totalExpense: 0,
+      netBalance: 0,
+      months: initMonths(),
+      incomeByCategory: {},
+      expenseByCategory: {},
+    },
   };
 
   let totalIncome = 0;
@@ -141,23 +161,31 @@ export function calculateAnnualSummary(
       totalIncome += amt;
       monthsTotal[monthIndex].income += amt;
       monthsTotal[monthIndex].net += amt;
+      incomeByCategory[tx.category] =
+        (incomeByCategory[tx.category] || 0) + amt;
 
       if (byWallet[w]) {
         byWallet[w].totalIncome += amt;
         byWallet[w].netBalance += amt;
         byWallet[w].months[monthIndex].income += amt;
         byWallet[w].months[monthIndex].net += amt;
+        byWallet[w].incomeByCategory[tx.category] =
+          (byWallet[w].incomeByCategory[tx.category] || 0) + amt;
       }
     } else {
       totalExpense += amt;
       monthsTotal[monthIndex].expense += amt;
       monthsTotal[monthIndex].net -= amt;
+      expenseByCategory[tx.category] =
+        (expenseByCategory[tx.category] || 0) + amt;
 
       if (byWallet[w]) {
         byWallet[w].totalExpense += amt;
         byWallet[w].netBalance -= amt;
         byWallet[w].months[monthIndex].expense += amt;
         byWallet[w].months[monthIndex].net -= amt;
+        byWallet[w].expenseByCategory[tx.category] =
+          (byWallet[w].expenseByCategory[tx.category] || 0) + amt;
       }
     }
   });
@@ -168,6 +196,8 @@ export function calculateAnnualSummary(
     totalExpense,
     netBalance: totalIncome - totalExpense,
     months: monthsTotal,
+    incomeByCategory,
+    expenseByCategory,
     byWallet,
   };
 }

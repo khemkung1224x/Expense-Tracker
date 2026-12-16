@@ -48,7 +48,9 @@ export const DonutChart: React.FC<DonutChartProps> = ({
 }) => {
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const entries = Object.entries(data).filter(([_, val]) => val > 0);
+  const entries = Object.entries(data)
+    .filter(([_, val]) => val > 0)
+    .sort((a, b) => b[1] - a[1]);
   const total = entries.reduce((acc, [_, val]) => acc + val, 0);
 
   const colors = PALETTES[type];

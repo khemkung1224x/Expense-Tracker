@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   Transaction,
   WalletType,
@@ -6,6 +6,7 @@ import {
 } from '../types';
 import { calculateAnnualSummary } from '../data/mockData';
 import { ComparisonBarChart } from './ComparisonBarChart';
+import { DonutChart } from './DonutChart';
 import {
   CalendarDays,
   TrendingUp,
@@ -14,6 +15,7 @@ import {
   Filter,
   Table as TableIcon,
   Percent,
+  PieChart,
 } from 'lucide-react';
 
 interface AnnualDashboardTabProps {
@@ -27,13 +29,51 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [walletFilter, setWalletFilter] = useState<'all' | WalletType>('all');
 
-  const annualData = calculateAnnualSummary(transactions, selectedYear);
+  const annualData = useMemo(
+    () => calculateAnnualSummary(transactions, selectedYear),
+    [transactions, selectedYear]
+  );
 
-  // Filter months data based on walletFilter
+  const availableYears = useMemo(() => {
+    const yearSet = new Set<number>([
+      currentYear - 2,
+      currentYear - 1,
+      currentYear,
+      currentYear + 1,
+      selectedYear,
+    ]);
+    transactions.forEach((tx) => {
+      const y = Number(tx.date.split('-')[0]);
+      if (y && !Number.isNaN(y)) {
+        yearSet.add(y);
+      }
+    });
+    return Array.from(yearSet).sort((a, b) => a - b);
+  }, [transactions, currentYear, selectedYear]);
+
+  // Filter months & category data based on walletFilter
   const displayedMonths =
     walletFilter === 'all'
       ? annualData.months
       : annualData.byWallet[walletFilter].months;
+
+  const displayedExpenseByCategory =
+    walletFilter === 'all'
+      ? annualData.expenseByCategory
+      : annualData.byWallet[walletFilter].expenseByCategory;
+
+  const displayedIncomeByCategory =
+    walletFilter === 'all'
+      ? annualData.incomeByCategory
+      : annualData.byWallet[walletFilter].incomeByCategory;
+
+  const sortedExpenseCategories = useMemo(
+    () =>
+      Object.entries(displayedExpenseByCategory)
+        .filter(([, amount]) => amount > 0)
+        .sort((a, b) => b[1] - a[1]),
+    [displayedExpenseByCategory]
+  );
 
   const totalIncome =
     walletFilter === 'all'
@@ -87,7 +127,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             className="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 cursor-pointer focus:outline-none focus:border-slate-400"
           >
-            {[selectedYear - 2, selectedYear - 1, selectedYear, selectedYear + 1].map((yr) => (
+            {availableYears.map((yr) => (
               <option key={yr} value={yr}>
                 พ.ศ. {yr + 543} ({yr})
               </option>
@@ -247,6 +287,99 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
         months={displayedMonths}
         filterLabel={filterLabel}
       />
+
+      {/* Annual Category Breakdown Section */}
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <DonutChart
+            title="สัดส่วนรายจ่ายรายปีแยกตามกลุ่ม"
+            data={displayedExpenseByCategory}
+            type="expense"
+            emptyMessage={`ไม่มีรายจ่ายในปี พ.ศ. ${selectedYear + 543}`}
+          />
+
+          <DonutChart
+            title="สัดส่วนรายรับรายปีแยกตามกลุ่ม"
+            data={displayedIncomeByCategory}
+            type="income"
+            emptyMessage={`ไม่มีรายรับในปี พ.ศ. ${selectedYear + 543}`}
+          />
+        </div>
+
+        {/* Detailed Annual Expense by Category Ranking */}
+        {sortedExpenseCategories.length > 0 && (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
+                  <PieChart className="w-4 h-4 text-rose-500" />
+                  สรุปรายจ่ายรายปีแยกตามหมวดหมู่ (พ.ศ. {selectedYear + 543})
+                </h3>
+                <p className="text-xs text-slate-400">
+                  มุมมอง:{' '}
+                  <span className="font-semibold text-slate-700">
+                    {filterLabel}
+                  </span>{' '}
+                  • เรียงจากมากไปน้อย ({sortedExpenseCategories.length} หมวดหมู่)
+                </p>
+              </div>
+              <div className="text-sm font-bold text-rose-600">
+                รวม ฿
+                {totalExpense.toLocaleString('th-TH', {
+                  minimumFractionDigits: 2,
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {sortedExpenseCategories.map(([category, amount], idx) => {
+                const percent =
+                  totalExpense > 0 ? (amount / totalExpense) * 100 : 0;
+                const monthlyAvg = amount / 12;
+
+                return (
+                  <div key={category} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded-md bg-rose-50 text-rose-600 font-bold text-[11px] flex items-center justify-center flex-shrink-0">
+                          {idx + 1}
+                        </span>
+                        <span className="font-semibold text-slate-800 truncate">
+                          {category}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-3 flex-shrink-0 text-right">
+                        <span className="text-[11px] text-slate-400 hidden sm:inline">
+                          เฉลี่ย ฿
+                          {monthlyAvg.toLocaleString('th-TH', {
+                            maximumFractionDigits: 0,
+                          })}
+                          /เดือน
+                        </span>
+                        <span className="text-xs text-slate-500 font-medium w-12 text-right">
+                          {percent.toFixed(1)}%
+                        </span>
+                        <span className="font-bold text-rose-600 min-w-[90px] text-right">
+                          ฿
+                          {amount.toLocaleString('th-TH', {
+                            minimumFractionDigits: 2,
+                          })}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-rose-500 rounded-full transition-all duration-300"
+                        style={{ width: `${Math.min(percent, 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
       {/* 12-Month Detailed Data Table */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm overflow-hidden">

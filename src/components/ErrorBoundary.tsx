@@ -1,5 +1,5 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import { AlertTriangle, RefreshCcw } from 'lucide-react';
+import { AlertTriangle, RefreshCcw, Trash2 } from 'lucide-react';
 
 interface Props {
   children: ReactNode;
@@ -37,16 +37,25 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-xs text-slate-500 mb-5 leading-relaxed">
               {this.state.error?.message || 'ระบบพบปัญหาบางประการ สามารถกดปุ่มด้านล่างเพื่อโหลดใหม่'}
             </p>
-            <button
-              onClick={() => {
-                localStorage.clear();
-                window.location.reload();
-              }}
-              className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <RefreshCcw className="w-4 h-4" />
-              <span>รีเซ็ตข้อมูลและโหลดใหม่</span>
-            </button>
+            <div className="space-y-2.5">
+              <button
+                onClick={() => window.location.reload()}
+                className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-900 hover:bg-slate-800 text-white flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <RefreshCcw className="w-4 h-4" />
+                <span>โหลดหน้าใหม่</span>
+              </button>
+              <button
+                onClick={() => {
+                  localStorage.clear();
+                  window.location.reload();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl font-semibold text-xs bg-white hover:bg-rose-50 text-rose-600 border border-rose-200 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>ล้างแคชและโหลดใหม่</span>
+              </button>
+            </div>
           </div>
         </div>
       );

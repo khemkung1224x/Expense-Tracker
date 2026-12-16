@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   GOOGLE_APPS_SCRIPT_CODE,
   DEPLOY_GUIDE_STEPS,
 } from '../data/appsScriptCode';
-import { STANDALONE_HTML_CONTENT } from '../lib/standaloneHtml';
 import { isEnvWebAppUrl } from '../data/mockData';
 import {
   X,
@@ -45,6 +44,37 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
     status: 'idle' | 'testing' | 'success' | 'error';
     message: string;
   }>({ status: 'idle', message: '' });
+  const [standaloneHtml, setStandaloneHtml] = useState<string | null>(null);
+  const [isLoadingHtml, setIsLoadingHtml] = useState<boolean>(false);
+
+  // Keep inputUrl synced when webAppUrl prop changes or modal re-opens
+  useEffect(() => {
+    setInputUrl(webAppUrl);
+  }, [webAppUrl, isOpen]);
+
+  // Dynamically load standalone HTML bundle only when user opens the 'html' tab
+  useEffect(() => {
+    if (!isOpen || activeSubTab !== 'html' || standaloneHtml !== null) return;
+    let cancelled = false;
+    setIsLoadingHtml(true);
+    import('../lib/standaloneHtml')
+      .then((mod) => {
+        if (!cancelled) {
+          setStandaloneHtml(mod.STANDALONE_HTML_CONTENT);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load standaloneHtml:', err);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoadingHtml(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeSubTab, standaloneHtml]);
 
   if (!isOpen) return null;
 
@@ -61,8 +91,9 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
   // Copy HTML
   const handleCopyHtml = async () => {
+    if (!standaloneHtml) return;
     try {
-      await navigator.clipboard.writeText(STANDALONE_HTML_CONTENT);
+      await navigator.clipboard.writeText(standaloneHtml);
       setCopiedHtml(true);
       setTimeout(() => setCopiedHtml(false), 2500);
     } catch {
@@ -85,7 +116,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
   // Download index.html
   const handleDownloadHtml = () => {
-    const blob = new Blob([STANDALONE_HTML_CONTENT], {
+    if (!standaloneHtml) return;
+    const blob = new Blob([standaloneHtml], {
       type: 'text/html;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -344,7 +376,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <button
                     onClick={handleCopyHtml}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                    disabled={isLoadingHtml || !standaloneHtml}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {copiedHtml ? (
                       <>
@@ -361,7 +394,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
                   <button
                     onClick={handleDownloadHtml}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    disabled={isLoadingHtml || !standaloneHtml}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>ดาวน์โหลด Index.html</span>
@@ -370,9 +404,16 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               </div>
 
               <div className="relative">
-                <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-72 border border-slate-800">
-                  <code>{STANDALONE_HTML_CONTENT}</code>
-                </pre>
+                {isLoadingHtml || standaloneHtml === null ? (
+                  <div className="p-8 rounded-xl bg-slate-900 text-slate-300 text-xs flex items-center justify-center gap-2 border border-slate-800">
+                    <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>กำลังโหลดไฟล์ Index.html...</span>
+                  </div>
+                ) : (
+                  <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-72 border border-slate-800">
+                    <code>{standaloneHtml}</code>
+                  </pre>
+                )}
               </div>
             </div>
           )}

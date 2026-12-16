@@ -129,6 +129,8 @@ export interface AnnualSummary {
   totalExpense: number;
   netBalance: number;
   months: AnnualMonthSummary[];
+  incomeByCategory: Record<string, number>;
+  expenseByCategory: Record<string, number>;
   byWallet: Record<
     WalletType,
     {
@@ -136,6 +138,8 @@ export interface AnnualSummary {
       totalExpense: number;
       netBalance: number;
       months: AnnualMonthSummary[];
+      incomeByCategory: Record<string, number>;
+      expenseByCategory: Record<string, number>;
     }
   >;
 }

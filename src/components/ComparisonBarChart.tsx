@@ -20,10 +20,7 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = ({
   // ปัดยอด max ให้สวยงาม
   const ceilMax = Math.ceil(maxVal / 10000) * 10000;
 
-  const height = 240;
-  const paddingBottom = 28;
-  const paddingTop = 20;
-  const availableHeight = height - paddingBottom - paddingTop;
+  const availableHeight = 160;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm">
@@ -54,24 +51,29 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = ({
       </div>
 
       {/* Bar Chart Area */}
-      <div className="relative pt-2 overflow-x-auto">
-        <div className="min-w-[580px]">
+      <div className="relative pt-3 pb-7 overflow-x-auto">
+        <div
+          className="min-w-[580px] relative"
+          style={{ height: `${availableHeight}px` }}
+        >
           {/* Subtle Grid Lines (#E2E8F0) */}
-          <div className="absolute inset-0 top-3 bottom-8 flex flex-col justify-between pointer-events-none">
+          <div className="absolute inset-0 pointer-events-none">
             {[1, 0.75, 0.5, 0.25, 0].map((ratio) => (
               <div
                 key={ratio}
-                className="w-full flex items-center border-b border-slate-200/60 text-[10px] text-slate-400"
+                style={{ bottom: `${ratio * 100}%` }}
+                className="absolute left-0 right-0 h-0 flex items-center"
               >
-                <span className="w-12 text-right pr-2 select-none font-medium">
+                <span className="w-12 text-right pr-2 select-none text-[10px] font-medium text-slate-400 leading-none">
                   ฿{((ceilMax * ratio) / 1000).toFixed(0)}k
                 </span>
+                <div className="flex-1 border-b border-slate-200/70" />
               </div>
             ))}
           </div>
 
           {/* Bars Container */}
-          <div className="relative pl-14 pr-2 flex items-end justify-between h-[190px] pb-6">
+          <div className="relative pl-14 pr-2 flex items-end justify-between h-full">
             {months.map((m) => {
               const incomeHeight = (m.income / ceilMax) * availableHeight;
               const expenseHeight = (m.expense / ceilMax) * availableHeight;
@@ -88,7 +90,12 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = ({
                   <div className="w-full flex items-end justify-center gap-1 max-w-[32px]">
                     {/* Income Bar (Emerald) */}
                     <div
-                      style={{ height: m.income > 0 ? `${Math.max(incomeHeight, 3)}px` : '0px' }}
+                      style={{
+                        height:
+                          m.income > 0
+                            ? `${Math.min(Math.max(incomeHeight, 3), availableHeight)}px`
+                            : '0px',
+                      }}
                       className={`w-1/2 rounded-t-sm transition-all duration-200 ${
                         isHovered
                           ? 'bg-emerald-600 shadow-sm'
@@ -98,7 +105,12 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = ({
 
                     {/* Expense Bar (Rose) */}
                     <div
-                      style={{ height: m.expense > 0 ? `${Math.max(expenseHeight, 3)}px` : '0px' }}
+                      style={{
+                        height:
+                          m.expense > 0
+                            ? `${Math.min(Math.max(expenseHeight, 3), availableHeight)}px`
+                            : '0px',
+                      }}
                       className={`w-1/2 rounded-t-sm transition-all duration-200 ${
                         isHovered
                           ? 'bg-rose-600 shadow-sm'
@@ -109,7 +121,7 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = ({
 
                   {/* Month Label */}
                   <div
-                    className={`text-[11px] mt-2 font-medium transition-colors ${
+                    className={`absolute top-full mt-2 text-[11px] font-medium transition-colors whitespace-nowrap ${
                       isHovered
                         ? 'text-slate-900 font-bold'
                         : 'text-slate-500'
