@@ -5,11 +5,15 @@ import { useI18n } from '../lib/i18n';
 interface ComparisonBarChartProps {
   months: AnnualMonthSummary[];
   filterLabel: string;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
 export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = React.memo(({
   months,
   filterLabel,
+  className = '',
+  style,
 }) => {
   const { language, t } = useI18n();
   const locale = language === 'th' ? 'th-TH' : 'en-US';
@@ -23,10 +27,19 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = React.memo(
     return Math.ceil(maxVal / 10000) * 10000;
   }, [months]);
 
+  const barsKey = useMemo(
+    () =>
+      `${filterLabel}:${months.map((m) => `${m.month}-${m.income}-${m.expense}`).join('|')}`,
+    [filterLabel, months]
+  );
+
   const availableHeight = 160;
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm hover:shadow-md transition-all duration-200">
+    <div
+      className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm hover-card-lift transition-colors ${className}`}
+      style={style}
+    >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
         <div>
           <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
@@ -78,13 +91,14 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = React.memo(
           </div>
 
           {/* Bars Container */}
-          <div className="relative pl-14 pr-2 flex items-end justify-between h-full">
+          <div key={barsKey} className="relative pl-14 pr-2 flex items-end justify-between h-full">
             {months.map((m) => {
               const incomeHeight = (m.income / ceilMax) * availableHeight;
               const expenseHeight = (m.expense / ceilMax) * availableHeight;
               const isHovered = hoveredMonth?.month === m.month;
               const monthShort = t(`monthsShort.${m.month}`);
               const monthFull = t(`months.${m.month}`);
+              const barIndex = Math.max(0, m.month - 1);
 
               return (
                 <div
@@ -102,13 +116,16 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = React.memo(
                   <div className="w-full flex items-end justify-center gap-1 max-w-[32px]">
                     {/* Income Bar (Emerald) */}
                     <div
-                      style={{
-                        height:
-                          m.income > 0
-                            ? `${Math.min(Math.max(incomeHeight, 3), availableHeight)}px`
-                            : '0px',
-                      }}
-                      className={`w-1/2 rounded-t-sm transition-all duration-200 ${
+                      style={
+                        {
+                          height:
+                            m.income > 0
+                              ? `${Math.min(Math.max(incomeHeight, 3), availableHeight)}px`
+                              : '0px',
+                          '--bar-index': barIndex,
+                        } as React.CSSProperties
+                      }
+                      className={`w-1/2 rounded-t-sm bar-grow-y transition-colors duration-200 ${
                         isHovered
                           ? 'bg-emerald-600 dark:bg-emerald-400 shadow-sm'
                           : 'bg-emerald-500 hover:bg-emerald-600 dark:hover:bg-emerald-400'
@@ -117,13 +134,16 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = React.memo(
 
                     {/* Expense Bar (Rose) */}
                     <div
-                      style={{
-                        height:
-                          m.expense > 0
-                            ? `${Math.min(Math.max(expenseHeight, 3), availableHeight)}px`
-                            : '0px',
-                      }}
-                      className={`w-1/2 rounded-t-sm transition-all duration-200 ${
+                      style={
+                        {
+                          height:
+                            m.expense > 0
+                              ? `${Math.min(Math.max(expenseHeight, 3), availableHeight)}px`
+                              : '0px',
+                          '--bar-index': barIndex,
+                        } as React.CSSProperties
+                      }
+                      className={`w-1/2 rounded-t-sm bar-grow-y transition-colors duration-200 ${
                         isHovered
                           ? 'bg-rose-600 dark:bg-rose-400 shadow-sm'
                           : 'bg-rose-500 hover:bg-rose-600 dark:hover:bg-rose-400'

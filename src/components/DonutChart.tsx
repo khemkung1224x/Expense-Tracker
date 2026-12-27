@@ -13,6 +13,8 @@ interface DonutChartProps {
   data: Record<string, number>;
   emptyMessage?: string;
   type: 'income' | 'expense';
+  className?: string;
+  style?: React.CSSProperties;
 }
 
 const PALETTES = {
@@ -47,13 +49,15 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(({
   data,
   emptyMessage,
   type,
+  className = '',
+  style,
 }) => {
   const { language, t } = useI18n();
   const { isDark } = useTheme();
   const locale = language === 'th' ? 'th-TH' : 'en-US';
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const { chartData, total } = useMemo(() => {
+  const { chartData, total, dataKey } = useMemo(() => {
     const entries = Object.entries(data)
       .filter(([, val]) => val > 0)
       .sort((a, b) => b[1] - a[1]);
@@ -64,7 +68,8 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(({
       value,
       color: colors[idx % colors.length],
     }));
-    return { chartData: points, total: sum };
+    const key = entries.map(([k, v]) => `${k}:${v}`).join('|');
+    return { chartData: points, total: sum, dataKey: key };
   }, [data, type]);
 
   // SVG parameters
@@ -78,7 +83,10 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(({
 
   if (total === 0 || chartData.length === 0) {
     return (
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors">
+      <div
+        className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors ${className}`}
+        style={style}
+      >
         <h4 className="font-bold text-slate-800 dark:text-slate-100 mb-4 text-sm flex items-center justify-between">
           <span>{title}</span>
           <span className="text-xs text-slate-400 dark:text-slate-500 font-normal">฿0.00</span>
@@ -96,7 +104,10 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(({
   const activeItem = hoveredIndex !== null ? chartData[hoveredIndex] : null;
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm hover:shadow-md transition-all duration-200">
+    <div
+      className={`bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm hover-card-lift transition-colors ${className}`}
+      style={style}
+    >
       <div className="flex items-center justify-between mb-4">
         <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm flex items-center gap-2">
           <span
@@ -121,48 +132,51 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(({
       <div className="flex flex-col sm:flex-row items-center gap-6">
         {/* SVG Donut */}
         <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
-          <svg
-            width={size}
-            height={size}
-            className="transform -rotate-90"
-            role="img"
-            aria-label={`${title}: ฿${total.toLocaleString(locale, { minimumFractionDigits: 2 })}`}
-          >
-            {/* Background track */}
-            <circle
-              cx={center}
-              cy={center}
-              r={radius}
-              fill="transparent"
-              stroke={isDark ? '#1E293B' : '#F1F5F9'}
-              strokeWidth={strokeWidth}
-            />
-            {/* Slices */}
-            {chartData.map((item, idx) => {
-              const percent = item.value / total;
-              const strokeDasharray = `${percent * circumference} ${circumference}`;
-              const strokeDashoffset = -accumulatedPercent * circumference;
-              accumulatedPercent += percent;
-              const isHovered = hoveredIndex === idx;
+          <div key={dataKey} className="donut-sweep-in w-full h-full">
+            <svg
+              width={size}
+              height={size}
+              className="transform -rotate-90 overflow-visible"
+              role="img"
+              aria-label={`${title}: ฿${total.toLocaleString(locale, { minimumFractionDigits: 2 })}`}
+            >
+              {/* Background track */}
+              <circle
+                cx={center}
+                cy={center}
+                r={radius}
+                fill="transparent"
+                stroke={isDark ? '#1E293B' : '#F1F5F9'}
+                strokeWidth={strokeWidth}
+              />
+              {/* Slices */}
+              {chartData.map((item, idx) => {
+                const percent = item.value / total;
+                const strokeDasharray = `${percent * circumference} ${circumference}`;
+                const strokeDashoffset = -accumulatedPercent * circumference;
+                accumulatedPercent += percent;
+                const isDimmed = hoveredIndex !== null && hoveredIndex !== idx;
 
-              return (
-                <circle
-                  key={item.label}
-                  cx={center}
-                  cy={center}
-                  r={radius}
-                  fill="transparent"
-                  stroke={item.color}
-                  strokeWidth={isHovered ? strokeWidth + 4 : strokeWidth}
-                  strokeDasharray={strokeDasharray}
-                  strokeDashoffset={strokeDashoffset}
-                  className="transition-all duration-200 cursor-pointer"
-                  onMouseEnter={() => setHoveredIndex(idx)}
-                  onMouseLeave={() => setHoveredIndex(null)}
-                />
-              );
-            })}
-          </svg>
+                return (
+                  <circle
+                    key={item.label}
+                    cx={center}
+                    cy={center}
+                    r={radius}
+                    fill="transparent"
+                    stroke={item.color}
+                    strokeWidth={strokeWidth}
+                    strokeDasharray={strokeDasharray}
+                    strokeDashoffset={strokeDashoffset}
+                    style={{ opacity: isDimmed ? 0.65 : 1 }}
+                    className="hover-donut-slice cursor-pointer"
+                    onMouseEnter={() => setHoveredIndex(idx)}
+                    onMouseLeave={() => setHoveredIndex(null)}
+                  />
+                );
+              })}
+            </svg>
+          </div>
 
           {/* Center Info */}
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-3 pointer-events-none">

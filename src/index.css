@@ -37,7 +37,7 @@
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
-    transform: translate3d(0, 10px, 0);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
@@ -87,8 +87,57 @@
   }
 }
 
-.animate-tab-enter {
-  animation: fadeSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+@keyframes inputFlashPulse {
+  0% {
+    opacity: 0;
+  }
+  35% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes txSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes barGrowY {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes donutSweepIn {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0deg) scale(1);
+  }
+}
+
+.animate-tab-enter,
+.animate-content-enter {
+  animation: fadeSlideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-stagger-card {
+  animation: fadeSlideUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-index, 0) * 60ms);
 }
 
 .animate-modal-in {
@@ -105,6 +154,117 @@
 
 .animate-list-item {
   animation: listItemFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.chip-press {
+  transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chip-press:active {
+  transform: scale(0.95);
+}
+
+.input-flash-overlay {
+  pointer-events: none;
+  animation: inputFlashPulse 300ms ease-out both;
+}
+
+.tx-slide-in {
+  animation: txSlideIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tx-row-wrapper {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tx-row-wrapper > * {
+  overflow: hidden;
+  min-height: 0;
+}
+
+.tx-row-wrapper.tx-row-collapsing,
+.tx-row-collapsing {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translate3d(0, -4px, 0);
+  pointer-events: none;
+}
+
+.bar-grow-y {
+  transform-origin: bottom;
+  animation: barGrowY 550ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--bar-index, 0) * 40ms);
+}
+
+.progress-fill-x {
+  transform-origin: left;
+  transition: transform 600ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.progress-fill-x[data-in-view="false"] {
+  transform: scaleX(0);
+}
+
+.progress-fill-x[data-in-view="true"] {
+  transform: scaleX(1);
+}
+
+.donut-sweep-in {
+  transform-origin: center;
+  animation: donutSweepIn 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Pointer-only hover utilities (prevents stuck hover states on touch devices) */
+@media (hover: hover) and (pointer: fine) {
+  .hover-card-lift {
+    transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .hover-card-lift:hover {
+    transform: translate3d(0, -2px, 0);
+  }
+
+  .hover-table-row {
+    transition: background-color 150ms ease, transform 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .hover-table-row:hover {
+    background-color: rgba(241, 245, 249, 0.85);
+  }
+
+  .dark .hover-table-row:hover {
+    background-color: rgba(30, 41, 59, 0.65);
+  }
+
+  .hover-donut-slice {
+    transform-origin: center;
+    transform-box: fill-box;
+    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease;
+  }
+
+  .hover-donut-slice:hover {
+    transform: scale(1.04);
+  }
+
+  .hover-chip {
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+  }
+
+  .hover-chip:hover {
+    transform: translate3d(0, -1px, 0);
+    opacity: 0.92;
+  }
+
+  .hover-chip.chip-press:active {
+    transform: scale(0.95);
+  }
 }
 
 /* Safe area bottom padding for notched mobile devices */
@@ -129,7 +289,16 @@
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .hover-card-lift:hover,
+  .hover-donut-slice:hover,
+  .hover-chip:hover,
+  .chip-press:active {
+    transform: none !important;
   }
 }

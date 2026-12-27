@@ -1,9 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { Transaction, WalletType } from '../types';
 import { calculateAnnualSummary } from '../data/mockData';
 import { ComparisonBarChart } from './ComparisonBarChart';
 import { DonutChart } from './DonutChart';
+import {
+  SlidingPillTabs,
+  AnimatedNumber,
+  type SlidingPillOption,
+} from './SlidingPillTabs';
 import { useI18n } from '../lib/i18n';
+import { useInView } from '../lib/motion';
 import {
   CalendarDays,
   TrendingUp,
@@ -109,6 +115,71 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
   const yearShortDisplay =
     language === 'th' ? `พ.ศ. ${selectedYear + 543}` : `${selectedYear}`;
 
+  const filterKey = `${selectedYear}-${walletFilter}`;
+
+  const walletOptions = useMemo<SlidingPillOption<'all' | WalletType>[]>(
+    () => [
+      {
+        id: 'all',
+        label: t('annual.allWallets'),
+        activeClassName:
+          'bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 shadow-sm',
+      },
+      {
+        id: 'SCB',
+        label: 'SCB',
+        icon: <span aria-hidden="true">🟣</span>,
+        activeClassName:
+          'bg-purple-100 dark:bg-purple-950/70 border border-purple-200 dark:border-purple-700 shadow-sm',
+      },
+      {
+        id: 'K+',
+        label: 'K+',
+        icon: <span aria-hidden="true">🟢</span>,
+        activeClassName:
+          'bg-emerald-100 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-700 shadow-sm',
+      },
+      {
+        id: 'BAAC',
+        label: 'BAAC',
+        icon: <span aria-hidden="true">🔵</span>,
+        activeClassName:
+          'bg-sky-100 dark:bg-sky-950/70 border border-sky-200 dark:border-sky-700 shadow-sm',
+      },
+      {
+        id: 'เงินสด',
+        label: language === 'th' ? 'เงินสด' : 'Cash',
+        icon: <span aria-hidden="true">🟡</span>,
+        activeClassName:
+          'bg-amber-100 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-700 shadow-sm',
+      },
+    ],
+    [t, language]
+  );
+
+  const staggerStyle = (index: number): React.CSSProperties =>
+    ({ '--stagger-index': index } as React.CSSProperties);
+
+  const formatCurrency2 = useCallback(
+    (v: number) =>
+      `฿${v.toLocaleString(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`,
+    [locale]
+  );
+
+  const formatSignedCurrency2 = useCallback(
+    (v: number) =>
+      `${v >= 0 ? '+' : '-'}฿${Math.abs(v).toLocaleString(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`,
+    [locale]
+  );
+
+  const formatPercent = useCallback((v: number) => `${v.toFixed(1)}%`, []);
+
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
       {/* Top Controller Bar */}
@@ -151,266 +222,188 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
         </div>
       </div>
 
-      {/* Wallet Filter Buttons / Pills */}
-      <div
-        role="group"
-        aria-label={t('annual.viewLabel')}
-        className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60"
-      >
+      {/* Wallet Filter Buttons / Sliding Pill */}
+      <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
         <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 flex items-center gap-1.5">
           <Filter className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
           {t('annual.viewLabel')}
         </span>
 
-        {/* All View */}
-        <button
-          type="button"
-          aria-pressed={walletFilter === 'all'}
-          onClick={() => setWalletFilter('all')}
-          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${FOCUS_RING} ${
-            walletFilter === 'all'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm border border-slate-200/60 dark:border-slate-700'
-              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-          }`}
-        >
-          {t('annual.allWallets')}
-        </button>
-
-        {/* SCB */}
-        <button
-          type="button"
-          aria-pressed={walletFilter === 'SCB'}
-          onClick={() => setWalletFilter('SCB')}
-          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
-            walletFilter === 'SCB'
-              ? 'bg-purple-100 dark:bg-purple-950/70 text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-purple-700 shadow-sm'
-              : 'text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40'
-          }`}
-        >
-          <span aria-hidden="true">🟣</span>
-          <span>SCB</span>
-        </button>
-
-        {/* K+ */}
-        <button
-          type="button"
-          aria-pressed={walletFilter === 'K+'}
-          onClick={() => setWalletFilter('K+')}
-          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
-            walletFilter === 'K+'
-              ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700 shadow-sm'
-              : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
-          }`}
-        >
-          <span aria-hidden="true">🟢</span>
-          <span>K+</span>
-        </button>
-
-        {/* BAAC */}
-        <button
-          type="button"
-          aria-pressed={walletFilter === 'BAAC'}
-          onClick={() => setWalletFilter('BAAC')}
-          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
-            walletFilter === 'BAAC'
-              ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-700 shadow-sm'
-              : 'text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40'
-          }`}
-        >
-          <span aria-hidden="true">🔵</span>
-          <span>BAAC</span>
-        </button>
-
-        {/* Cash */}
-        <button
-          type="button"
-          aria-pressed={walletFilter === 'เงินสด'}
-          onClick={() => setWalletFilter('เงินสด')}
-          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
-            walletFilter === 'เงินสด'
-              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-700 shadow-sm'
-              : 'text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-          }`}
-        >
-          <span aria-hidden="true">🟡</span>
-          <span>{language === 'th' ? 'เงินสด' : 'Cash'}</span>
-        </button>
+        <SlidingPillTabs
+          options={walletOptions}
+          value={walletFilter}
+          onChange={setWalletFilter}
+          role="group"
+          ariaLabel={t('annual.viewLabel')}
+          containerClassName="flex flex-wrap items-center gap-1"
+          pillClassName="rounded-lg"
+          buttonClassName={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors duration-150 chip-press flex items-center gap-1 cursor-pointer ${FOCUS_RING}`}
+          activeTextClassName="text-slate-900 dark:text-slate-100"
+          inactiveTextClassName="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+        />
       </div>
 
-      {/* 4 Annual Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {/* Total Income */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t('annual.totalIncome')}
-            </span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">
-            ฿{totalIncome.toLocaleString(locale, { minimumFractionDigits: 2 })}
-          </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
-            <TrendingUp className="w-3 h-3 text-emerald-500" aria-hidden="true" />
-            <span>{t('annual.across12Months')}</span>
-          </div>
-        </div>
-
-        {/* Total Expense */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t('annual.totalExpense')}
-            </span>
-            <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-rose-600 dark:text-rose-400">
-            ฿{totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
-          </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
-            <TrendingDown className="w-3 h-3 text-rose-500" aria-hidden="true" />
-            <span>{t('annual.across12Months')}</span>
-          </div>
-        </div>
-
-        {/* Accumulated Net Balance */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t('annual.netBalance')}
-            </span>
-            <Wallet className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
-          </div>
+      {/* Filtered annual content */}
+      <div key={filterKey} className="space-y-5 animate-content-enter">
+        {/* 4 Annual Summary Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* Total Income */}
           <div
-            className={`text-xl sm:text-2xl font-bold ${
-              netBalance >= 0
-                ? 'text-slate-900 dark:text-slate-100'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
+            style={staggerStyle(0)}
+            className="animate-stagger-card hover-card-lift bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors"
           >
-            {netBalance >= 0 ? '+' : ''}฿
-            {netBalance.toLocaleString(locale, { minimumFractionDigits: 2 })}
-          </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-            {netBalance >= 0 ? t('annual.netSavingsHint') : t('annual.overspentHint')}
-          </div>
-        </div>
-
-        {/* Savings Rate */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-              {t('annual.savingsRate')}
-            </span>
-            <Percent className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
-          </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-slate-100">
-            {savingsRate.toFixed(1)}%
-          </div>
-          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
-            {t('annual.savingsRateHint')}
-          </div>
-        </div>
-      </div>
-
-      {/* Comparison Double Bar Chart */}
-      <ComparisonBarChart
-        months={displayedMonths}
-        filterLabel={filterLabel}
-      />
-
-      {/* Annual Category Breakdown Section */}
-      <div className="space-y-4">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <DonutChart
-            title={t('annual.expenseByCategory')}
-            data={displayedExpenseByCategory}
-            type="expense"
-            emptyMessage={t('annual.emptyYearExpense', { year: yearShortDisplay })}
-          />
-
-          <DonutChart
-            title={t('annual.incomeByCategory')}
-            data={displayedIncomeByCategory}
-            type="income"
-            emptyMessage={t('annual.emptyYearIncome', { year: yearShortDisplay })}
-          />
-        </div>
-
-        {/* Detailed Annual Expense by Category Ranking */}
-        {sortedExpenseCategories.length > 0 && (
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm transition-colors">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div>
-                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
-                  <PieChart className="w-4 h-4 text-rose-500" aria-hidden="true" />
-                  {t('annual.categoryRankingTitle', { year: yearShortDisplay })}
-                </h3>
-                <p className="text-xs text-slate-400 dark:text-slate-500">
-                  {t('annual.viewLabel')}{' '}
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    {filterLabel}
-                  </span>{' '}
-                  • ({sortedExpenseCategories.length})
-                </p>
-              </div>
-              <div className="text-sm font-bold text-rose-600 dark:text-rose-400">
-                ฿{totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
-              </div>
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {t('annual.totalIncome')}
+              </span>
+              <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
             </div>
-
-            <div className="space-y-3">
-              {sortedExpenseCategories.map(([category, amount], idx) => {
-                const percent =
-                  totalExpense > 0 ? (amount / totalExpense) * 100 : 0;
-                const monthlyAvg = amount / 12;
-
-                return (
-                  <div key={category} className="space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-5 h-5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-bold text-[11px] flex items-center justify-center flex-shrink-0">
-                          {idx + 1}
-                        </span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                          {category}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3 flex-shrink-0 text-right">
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline">
-                          {t('annual.monthlyAvg', {
-                            amount: monthlyAvg.toLocaleString(locale, {
-                              maximumFractionDigits: 0,
-                            }),
-                          })}
-                        </span>
-                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium w-12 text-right">
-                          {percent.toFixed(1)}%
-                        </span>
-                        <span className="font-bold text-rose-600 dark:text-rose-400 min-w-[90px] text-right">
-                          ฿
-                          {amount.toLocaleString(locale, {
-                            minimumFractionDigits: 2,
-                          })}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-rose-500 rounded-full transition-all duration-300"
-                        style={{ width: `${Math.min(percent, 100)}%` }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+              <AnimatedNumber
+                value={totalIncome}
+                format={formatCurrency2}
+                triggerKey={filterKey}
+              />
+            </div>
+            <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
+              <TrendingUp className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+              <span>{t('annual.across12Months')}</span>
             </div>
           </div>
-        )}
-      </div>
 
-      {/* 12-Month Detailed Data Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm overflow-hidden transition-colors">
+          {/* Total Expense */}
+          <div
+            style={staggerStyle(1)}
+            className="animate-stagger-card hover-card-lift bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors"
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {t('annual.totalExpense')}
+              </span>
+              <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
+            </div>
+            <div className="text-xl sm:text-2xl font-bold text-rose-600 dark:text-rose-400">
+              <AnimatedNumber
+                value={totalExpense}
+                format={formatCurrency2}
+                triggerKey={filterKey}
+              />
+            </div>
+            <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
+              <TrendingDown className="w-3 h-3 text-rose-500" aria-hidden="true" />
+              <span>{t('annual.across12Months')}</span>
+            </div>
+          </div>
+
+          {/* Accumulated Net Balance */}
+          <div
+            style={staggerStyle(2)}
+            className="animate-stagger-card hover-card-lift bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors"
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {t('annual.netBalance')}
+              </span>
+              <Wallet className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
+            </div>
+            <div
+              className={`text-xl sm:text-2xl font-bold ${
+                netBalance >= 0
+                  ? 'text-slate-900 dark:text-slate-100'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              <AnimatedNumber
+                value={netBalance}
+                format={formatSignedCurrency2}
+                triggerKey={filterKey}
+              />
+            </div>
+            <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+              {netBalance >= 0 ? t('annual.netSavingsHint') : t('annual.overspentHint')}
+            </div>
+          </div>
+
+          {/* Savings Rate */}
+          <div
+            style={staggerStyle(3)}
+            className="animate-stagger-card hover-card-lift bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors"
+          >
+            <div className="flex items-center justify-between mb-1.5">
+              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {t('annual.savingsRate')}
+              </span>
+              <Percent className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
+            </div>
+            <div className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-slate-100">
+              <AnimatedNumber
+                value={savingsRate}
+                format={formatPercent}
+                triggerKey={filterKey}
+              />
+            </div>
+            <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+              {t('annual.savingsRateHint')}
+            </div>
+          </div>
+        </div>
+
+        {/* Comparison Double Bar Chart */}
+        <ComparisonBarChart
+          months={displayedMonths}
+          filterLabel={filterLabel}
+          className="animate-stagger-card"
+          style={staggerStyle(4)}
+        />
+
+        {/* Annual Category Breakdown Section */}
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <DonutChart
+              title={t('annual.expenseByCategory')}
+              data={displayedExpenseByCategory}
+              type="expense"
+              emptyMessage={t('annual.emptyYearExpense', { year: yearShortDisplay })}
+              className="animate-stagger-card"
+              style={staggerStyle(5)}
+            />
+
+            <DonutChart
+              title={t('annual.incomeByCategory')}
+              data={displayedIncomeByCategory}
+              type="income"
+              emptyMessage={t('annual.emptyYearIncome', { year: yearShortDisplay })}
+              className="animate-stagger-card"
+              style={staggerStyle(6)}
+            />
+          </div>
+
+          {/* Detailed Annual Expense by Category Ranking (Scroll-triggered Progress Bars) */}
+          {sortedExpenseCategories.length > 0 && (
+            <AnnualCategoryRankingCard
+              categories={sortedExpenseCategories}
+              totalExpense={totalExpense}
+              locale={locale}
+              title={t('annual.categoryRankingTitle', { year: yearShortDisplay })}
+              viewLabel={t('annual.viewLabel')}
+              filterLabel={filterLabel}
+              formatMonthlyAvg={(monthlyAvg) =>
+                t('annual.monthlyAvg', {
+                  amount: monthlyAvg.toLocaleString(locale, {
+                    maximumFractionDigits: 0,
+                  }),
+                })
+              }
+              staggerIndex={7}
+            />
+          )}
+        </div>
+
+        {/* 12-Month Detailed Data Table */}
+        <div
+          style={staggerStyle(8)}
+          className="animate-stagger-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm overflow-hidden transition-colors"
+        >
         <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
             <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
@@ -451,7 +444,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
                 return (
                   <tr
                     key={m.month}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    className="hover-table-row"
                   >
                     <td className="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200">
                       {t(`months.${m.month}`)}
@@ -519,8 +512,103 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
           </table>
         </div>
       </div>
+      </div>
     </div>
   );
 });
 
 AnnualDashboardTab.displayName = 'AnnualDashboardTab';
+
+interface AnnualCategoryRankingCardProps {
+  categories: [string, number][];
+  totalExpense: number;
+  locale: string;
+  title: string;
+  viewLabel: string;
+  filterLabel: string;
+  formatMonthlyAvg: (amount: number) => string;
+  staggerIndex: number;
+}
+
+const AnnualCategoryRankingCard: React.FC<AnnualCategoryRankingCardProps> = ({
+  categories,
+  totalExpense,
+  locale,
+  title,
+  viewLabel,
+  filterLabel,
+  formatMonthlyAvg,
+  staggerIndex,
+}) => {
+  const { ref, isInView } = useInView<HTMLDivElement>({ threshold: 0.15 });
+
+  return (
+    <div
+      ref={ref}
+      style={{ '--stagger-index': staggerIndex } as React.CSSProperties}
+      className="animate-stagger-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm transition-colors"
+    >
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div>
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
+            <PieChart className="w-4 h-4 text-rose-500" aria-hidden="true" />
+            {title}
+          </h3>
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            {viewLabel}{' '}
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              {filterLabel}
+            </span>{' '}
+            • ({categories.length})
+          </p>
+        </div>
+        <div className="text-sm font-bold text-rose-600 dark:text-rose-400">
+          ฿{totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        {categories.map(([category, amount], idx) => {
+          const percent = totalExpense > 0 ? (amount / totalExpense) * 100 : 0;
+          const monthlyAvg = amount / 12;
+
+          return (
+            <div key={category} className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="w-5 h-5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-bold text-[11px] flex items-center justify-center flex-shrink-0">
+                    {idx + 1}
+                  </span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                    {category}
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 flex-shrink-0 text-right">
+                  <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline">
+                    {formatMonthlyAvg(monthlyAvg)}
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 font-medium w-12 text-right">
+                    {percent.toFixed(1)}%
+                  </span>
+                  <span className="font-bold text-rose-600 dark:text-rose-400 min-w-[90px] text-right">
+                    ฿{amount.toLocaleString(locale, { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+              <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-rose-500 rounded-full progress-fill-x"
+                  data-in-view={isInView ? 'true' : 'false'}
+                  style={{
+                    width: `${Math.min(percent, 100)}%`,
+                    transitionDelay: `${Math.min(idx, 10) * 45}ms`,
+                  }}
+                />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

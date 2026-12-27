@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   Transaction,
   TransactionType,
@@ -16,6 +16,12 @@ import {
   type TransactionFieldErrorKey,
 } from '../lib/validation';
 import { useI18n } from '../lib/i18n';
+import { usePrefersReducedMotion } from '../lib/motion';
+import {
+  SlidingPillTabs,
+  AnimatedNumber,
+  type SlidingPillOption,
+} from './SlidingPillTabs';
 import {
   PlusCircle,
   MinusCircle,
@@ -50,6 +56,7 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
 }) => {
   const { language, t } = useI18n();
   const locale = language === 'th' ? 'th-TH' : 'en-US';
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   // Form State
   const todayStr = new Date().toLocaleDateString('en-CA');
@@ -65,6 +72,96 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
     Partial<Record<TransactionFieldErrorKey, string>>
   >({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Micro-interaction states
+  const [amountFlashKey, setAmountFlashKey] = useState(0);
+  const [titleFlashKey, setTitleFlashKey] = useState(0);
+  const [knownIds, setKnownIds] = useState<Set<string>>(
+    () => new Set(transactions.map((tx) => tx.id))
+  );
+  const [collapsingIds, setCollapsingIds] = useState<Set<string>>(() => new Set());
+  const collapseTimersRef = useRef<Map<string, number>>(new Map());
+
+  // Clean up any pending delete collapse timers on unmount
+  useEffect(() => {
+    const timers = collapseTimersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
+
+  // Track newly added transaction IDs for smooth slide-in animation
+  const unseenCount = useMemo(
+    () => transactions.reduce((acc, tx) => (knownIds.has(tx.id) ? acc : acc + 1), 0),
+    [transactions, knownIds]
+  );
+  const isBulkLoad = unseenCount > 3;
+
+  useEffect(() => {
+    if (unseenCount === 0) return;
+    const delay = isBulkLoad || prefersReducedMotion ? 0 : 350;
+    const timer = window.setTimeout(() => {
+      setKnownIds(new Set(transactions.map((tx) => tx.id)));
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [transactions, unseenCount, isBulkLoad, prefersReducedMotion]);
+
+  const handleConfirmDelete = useCallback(
+    (id: string) => {
+      setDeleteConfirmId(null);
+      if (prefersReducedMotion) {
+        onDeleteTransaction(id);
+        return;
+      }
+      if (collapseTimersRef.current.has(id)) {
+        return;
+      }
+      setCollapsingIds((prev) => {
+        const next = new Set(prev);
+        next.add(id);
+        return next;
+      });
+      const timerId = window.setTimeout(() => {
+        collapseTimersRef.current.delete(id);
+        setCollapsingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        });
+        onDeleteTransaction(id);
+      }, 220);
+      collapseTimersRef.current.set(id, timerId);
+    },
+    [onDeleteTransaction, prefersReducedMotion]
+  );
+
+  const typeOptions: SlidingPillOption<TransactionType>[] = useMemo(
+    () => [
+      {
+        id: 'income',
+        label: t('entry.income'),
+        icon: <PlusCircle className="w-4 h-4" aria-hidden="true" />,
+        activeClassName: 'bg-emerald-600 shadow-sm',
+      },
+      {
+        id: 'expense',
+        label: t('entry.expense'),
+        icon: <MinusCircle className="w-4 h-4" aria-hidden="true" />,
+        activeClassName: 'bg-rose-600 shadow-sm',
+      },
+    ],
+    [t]
+  );
+
+  const formatCurrency = useCallback(
+    (v: number) =>
+      `฿${v.toLocaleString(locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`,
+    [locale]
+  );
 
   // Quick Amount adders
   const quickAmounts = [50, 100, 500, 1000];
@@ -201,27 +298,36 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
     <div className="space-y-5 max-w-3xl mx-auto">
       {/* Quick Today Overview Pills */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+        <div
+          style={{ '--stagger-index': 0 } as React.CSSProperties}
+          className="animate-stagger-card hover-card-lift bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm hover:shadow-md transition-shadow duration-200"
+        >
           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-1">
             <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
             <span>{t('entry.todayExpense')}</span>
           </div>
           <div className="text-base sm:text-lg font-bold text-rose-600 dark:text-rose-400">
-            ฿{todayExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
+            <AnimatedNumber value={todayExpense} format={formatCurrency} durationMs={600} />
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
+        <div
+          style={{ '--stagger-index': 1 } as React.CSSProperties}
+          className="animate-stagger-card hover-card-lift bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm hover:shadow-md transition-shadow duration-200"
+        >
           <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-1">
             <CheckCircle className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
             <span>{t('entry.todayIncome')}</span>
           </div>
           <div className="text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
-            ฿{todayIncome.toLocaleString(locale, { minimumFractionDigits: 2 })}
+            <AnimatedNumber value={todayIncome} format={formatCurrency} durationMs={600} />
           </div>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm hover:shadow-md hover:-translate-y-0.5 flex items-center justify-between gap-2 transition-all duration-200">
+        <div
+          style={{ '--stagger-index': 2 } as React.CSSProperties}
+          className="animate-stagger-card hover-card-lift col-span-2 sm:col-span-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm hover:shadow-md flex items-center justify-between gap-2 transition-shadow duration-200"
+        >
           <div className="min-w-0">
             <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
               {t('entry.sheetsCardTitle')}
@@ -233,7 +339,7 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
           <button
             type="button"
             onClick={onOpenSheetsModal}
-            className={`min-h-[40px] text-xs font-semibold px-3 py-2 bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white rounded-xl transition-all duration-150 active:scale-95 cursor-pointer flex-shrink-0 ${FOCUS_RING}`}
+            className={`min-h-[40px] text-xs font-semibold px-3 py-2 bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white rounded-xl transition-colors duration-150 chip-press cursor-pointer flex-shrink-0 ${FOCUS_RING}`}
           >
             {t('nav.setupSheets')}
           </button>
@@ -256,39 +362,18 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
 
         <form onSubmit={handleSubmit} noValidate className="space-y-5">
           {/* 1. Toggle Switch: Income vs Expense */}
-          <div
-            className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl"
+          <SlidingPillTabs<TransactionType>
+            options={typeOptions}
+            value={type}
+            onChange={handleTypeChange}
             role="group"
-            aria-label="Transaction type"
-          >
-            <button
-              type="button"
-              aria-pressed={type === 'income'}
-              onClick={() => handleTypeChange('income')}
-              className={`min-h-[44px] py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-[0.98] cursor-pointer ${FOCUS_RING} ${
-                type === 'income'
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <PlusCircle className="w-4 h-4" aria-hidden="true" />
-              <span>{t('entry.income')}</span>
-            </button>
-
-            <button
-              type="button"
-              aria-pressed={type === 'expense'}
-              onClick={() => handleTypeChange('expense')}
-              className={`min-h-[44px] py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all duration-200 active:scale-[0.98] cursor-pointer ${FOCUS_RING} ${
-                type === 'expense'
-                  ? 'bg-rose-600 text-white shadow-sm'
-                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-              }`}
-            >
-              <MinusCircle className="w-4 h-4" aria-hidden="true" />
-              <span>{t('entry.expense')}</span>
-            </button>
-          </div>
+            ariaLabel="Transaction type"
+            containerClassName="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl"
+            pillClassName="rounded-lg"
+            buttonClassName={`min-h-[44px] py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-colors duration-200 chip-press cursor-pointer ${FOCUS_RING}`}
+            activeTextClassName="text-white"
+            inactiveTextClassName="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+          />
 
           {/* 2. Amount Input */}
           <div>
@@ -328,6 +413,17 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
                     : 'border-rose-200 dark:border-rose-800/80 text-rose-600 dark:text-rose-400 focus:border-rose-500 focus:ring-rose-100 dark:focus:ring-rose-900/50 bg-rose-50/20 dark:bg-rose-950/20'
                 }`}
               />
+              {amountFlashKey > 0 && (
+                <span
+                  key={amountFlashKey}
+                  aria-hidden="true"
+                  className={`input-flash-overlay absolute inset-0 rounded-xl ${
+                    type === 'income'
+                      ? 'bg-emerald-400/50 dark:bg-emerald-400/35'
+                      : 'bg-rose-400/50 dark:bg-rose-400/35'
+                  }`}
+                />
+              )}
             </div>
             {fieldErrors.amount && (
               <p id="amount-error" role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
@@ -347,9 +443,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
                   onClick={() => {
                     const current = parseFloat(amount) || 0;
                     setAmount((current + q).toString());
+                    setAmountFlashKey((k) => k + 1);
                     if (formError) clearErrors();
                   }}
-                  className={`min-h-[36px] text-xs px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium transition-all duration-150 active:scale-95 cursor-pointer ${FOCUS_RING}`}
+                  className={`min-h-[36px] text-xs px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium chip-press hover-chip cursor-pointer ${FOCUS_RING}`}
                 >
                   +{q.toLocaleString(locale)} ฿
                 </button>
@@ -389,26 +486,35 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
                 {title.length}/{MAX_TITLE_LENGTH}
               </span>
             </div>
-            <input
-              id="tx-title"
-              type="text"
-              placeholder={
-                type === 'income'
-                  ? t('entry.titlePlaceholderIncome')
-                  : t('entry.titlePlaceholderExpense')
-              }
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                if (formError || fieldErrors.title) clearErrors();
-              }}
-              required
-              aria-label={t('entry.titleLabel')}
-              aria-required="true"
-              aria-invalid={Boolean(fieldErrors.title)}
-              aria-describedby={fieldErrors.title ? 'title-error' : undefined}
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40"
-            />
+            <div className="relative">
+              <input
+                id="tx-title"
+                type="text"
+                placeholder={
+                  type === 'income'
+                    ? t('entry.titlePlaceholderIncome')
+                    : t('entry.titlePlaceholderExpense')
+                }
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  if (formError || fieldErrors.title) clearErrors();
+                }}
+                required
+                aria-label={t('entry.titleLabel')}
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors.title)}
+                aria-describedby={fieldErrors.title ? 'title-error' : undefined}
+                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40"
+              />
+              {titleFlashKey > 0 && (
+                <span
+                  key={titleFlashKey}
+                  aria-hidden="true"
+                  className="input-flash-overlay absolute inset-0 rounded-xl bg-emerald-400/45 dark:bg-emerald-400/30"
+                />
+              )}
+            </div>
             {fieldErrors.title && (
               <p id="title-error" role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
                 {fieldErrors.title}
@@ -422,9 +528,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
                   type="button"
                   onClick={() => {
                     setTitle(item);
+                    setTitleFlashKey((k) => k + 1);
                     if (formError) clearErrors();
                   }}
-                  className={`min-h-[32px] text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition-all duration-150 active:scale-95 ${FOCUS_RING}`}
+                  className={`min-h-[32px] text-[11px] px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer chip-press hover-chip ${FOCUS_RING}`}
                 >
                   {item}
                 </button>
@@ -609,93 +716,102 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
             {recentTransactions.map((tx, idx) => {
               const wConfig = WALLET_CONFIG[tx.wallet] || WALLET_CONFIG['เงินสด'];
               const isIncome = tx.type === 'income';
+              const isNewlyAdded = !isBulkLoad && !knownIds.has(tx.id);
+              const isCollapsing = collapsingIds.has(tx.id);
 
               return (
                 <div
                   key={tx.id}
-                  style={{ animationDelay: `${Math.min(idx * 30, 240)}ms` }}
-                  className="animate-list-item py-3 flex items-center justify-between gap-3 group hover:bg-slate-50/70 dark:hover:bg-slate-800/50 px-2 rounded-xl transition-colors"
+                  className={`tx-row-wrapper ${isCollapsing ? 'tx-row-collapsing' : ''}`}
                 >
-                  {/* Left: Icon & Details */}
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0 ${
-                        isIncome
-                          ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
-                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800'
-                      }`}
-                      aria-hidden="true"
-                    >
-                      {isIncome ? '+' : '-'}
-                    </div>
-
-                    <div className="min-w-0">
-                      <div className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
-                        {tx.title}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                          {tx.date}
-                        </span>
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
-                          {tx.category}
-                        </span>
-                        <span
-                          className={`text-[10px] px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 ${wConfig.badgeBg}`}
-                        >
-                          <span aria-hidden="true">{wConfig.icon}</span>
-                          <span>{wConfig.name}</span>
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right: Amount & Delete */}
-                  <div className="flex items-center gap-2.5 flex-shrink-0">
-                    <span
-                      className={`text-xs sm:text-sm font-bold ${
-                        isIncome
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {isIncome ? '+' : '-'}฿
-                      {tx.amount.toLocaleString(locale, {
-                        minimumFractionDigits: 2,
-                      })}
-                    </span>
-
-                    {deleteConfirmId === tx.id ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteTransaction(tx.id);
-                            setDeleteConfirmId(null);
-                          }}
-                          className={`px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer ${FOCUS_RING}`}
-                        >
-                          {t('common.confirm')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteConfirmId(null)}
-                          className={`px-2 py-0.5 text-xs bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded cursor-pointer ${FOCUS_RING}`}
-                        >
-                          {t('common.cancel')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmId(tx.id)}
-                        title={t('common.delete')}
-                        aria-label={`${t('common.delete')}: ${tx.title}`}
-                        className={`text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer ${FOCUS_RING}`}
+                  <div
+                    style={
+                      isNewlyAdded
+                        ? undefined
+                        : { animationDelay: `${Math.min(idx * 30, 240)}ms` }
+                    }
+                    className={`${
+                      isNewlyAdded ? 'tx-slide-in' : 'animate-list-item'
+                    } py-3 flex items-center justify-between gap-3 group hover-table-row px-2 rounded-xl`}
+                  >
+                    {/* Left: Icon & Details */}
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0 ${
+                          isIncome
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
+                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800'
+                        }`}
+                        aria-hidden="true"
                       >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
+                        {isIncome ? '+' : '-'}
+                      </div>
+
+                      <div className="min-w-0">
+                        <div className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
+                          {tx.title}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                          <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                            {tx.date}
+                          </span>
+                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
+                            {tx.category}
+                          </span>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 ${wConfig.badgeBg}`}
+                          >
+                            <span aria-hidden="true">{wConfig.icon}</span>
+                            <span>{wConfig.name}</span>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right: Amount & Delete */}
+                    <div className="flex items-center gap-2.5 flex-shrink-0">
+                      <span
+                        className={`text-xs sm:text-sm font-bold ${
+                          isIncome
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {isIncome ? '+' : '-'}฿
+                        {tx.amount.toLocaleString(locale, {
+                          minimumFractionDigits: 2,
+                        })}
+                      </span>
+
+                      {deleteConfirmId === tx.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleConfirmDelete(tx.id)}
+                            className={`px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer chip-press ${FOCUS_RING}`}
+                          >
+                            {t('common.confirm')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmId(null)}
+                            className={`px-2 py-0.5 text-xs bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded cursor-pointer chip-press ${FOCUS_RING}`}
+                          >
+                            {t('common.cancel')}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(tx.id)}
+                          title={t('common.delete')}
+                          aria-label={`${t('common.delete')}: ${tx.title}`}
+                          className={`text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer chip-press ${FOCUS_RING}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
