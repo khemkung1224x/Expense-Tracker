@@ -85,6 +85,14 @@ function pushHistory(
   return nextPast;
 }
 
+function areTransactionListsEqual(a: Transaction[], b: Transaction[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].id !== b[i].id) return false;
+  }
+  return true;
+}
+
 export function canUndo(state: TransactionsState): boolean {
   return state.past.length > 0;
 }
@@ -167,10 +175,18 @@ export function transactionsReducer(
     case 'ROLLBACK_ADD': {
       const { id } = action.payload;
       const { [id]: _removed, ...remainingPendingAdds } = state.pendingAdds;
+      const nextPresent = state.present.filter((tx) => tx.id !== id);
+      const lastPast =
+        state.past.length > 0 ? state.past[state.past.length - 1] : null;
+      const nextPast =
+        lastPast && areTransactionListsEqual(nextPresent, lastPast)
+          ? state.past.slice(0, -1)
+          : state.past;
 
       return {
         ...state,
-        present: state.present.filter((tx) => tx.id !== id),
+        past: nextPast,
+        present: nextPresent,
         pendingAdds: remainingPendingAdds,
       };
     }
@@ -242,9 +258,16 @@ export function transactionsReducer(
         pending.transaction,
         ...state.present.slice(clampedIndex),
       ];
+      const lastPast =
+        state.past.length > 0 ? state.past[state.past.length - 1] : null;
+      const nextPast =
+        lastPast && areTransactionListsEqual(nextPresent, lastPast)
+          ? state.past.slice(0, -1)
+          : state.past;
 
       return {
         ...state,
+        past: nextPast,
         present: nextPresent,
         pendingDeletes: remainingPendingDeletes,
       };

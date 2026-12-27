@@ -182,6 +182,13 @@ export async function fetchTransactionsFromSheets(
     };
   }
 
+  if (!defaultCircuitBreaker.shouldExecute()) {
+    return {
+      success: false,
+      error: 'Circuit breaker is open. Please retry shortly.',
+    };
+  }
+
   const headers: Record<string, string> = {
     Accept: 'application/json',
   };
@@ -269,6 +276,82 @@ export async function fetchTransactionsFromSheets(
     retryAttempt: maxRetries,
     status: lastStatus,
   };
+}
+
+/**
+ * POST a JSON payload to the Google Sheets Apps Script Web App using CORS
+ * with an AbortController timeout, HTTP status check, and JSON response validation.
+ */
+export async function postToSheets(
+  url: string,
+  body: Record<string, unknown>,
+  timeoutMs = 10_000
+): Promise<Record<string, unknown>> {
+  const targetUrl = url.trim();
+  if (!targetUrl) {
+    throw new Error('Google Sheets Web App URL is empty.');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(targetUrl, {
+      method: 'POST',
+      mode: 'cors',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(
+        `HTTP ${res.status}: ${res.statusText || 'Request failed'}`
+      );
+    }
+
+    let parsed: unknown = {};
+    if (typeof res.text === 'function') {
+      const rawText = await res.text();
+      if (rawText.trim()) {
+        parsed = JSON.parse(rawText);
+      }
+    } else if (typeof res.json === 'function') {
+      parsed = await res.json();
+    }
+
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const data = parsed as Record<string, unknown>;
+      if (data.success === false) {
+        const errorMessage =
+          typeof data.error === 'string' && data.error
+            ? data.error
+            : typeof data.message === 'string' && data.message
+            ? data.message
+            : 'Google Sheets request failed';
+        throw new Error(errorMessage);
+      }
+      return data;
+    }
+
+    return {};
+  } catch (error) {
+    const isAbortError =
+      (error instanceof DOMException && error.name === 'AbortError') ||
+      (error instanceof Error && error.name === 'AbortError');
+
+    if (isAbortError) {
+      const timeoutError = new Error(`Request timed out after ${timeoutMs}ms`);
+      timeoutError.name = 'AbortError';
+      throw timeoutError;
+    }
+
+    throw error;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 /**

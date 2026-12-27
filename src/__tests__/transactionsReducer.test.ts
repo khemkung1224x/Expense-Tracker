@@ -108,12 +108,14 @@ describe('transactionsReducer', () => {
       expect(confirmed.present[0].synced).toBe(true);
     });
 
-    it('rolls back optimistic add on failure', () => {
+    it('rolls back optimistic add on failure and pops stale history so canUndo is false', () => {
       const initial = createInitialTransactionsState([tx1]);
       const added = transactionsReducer(initial, {
         type: 'OPTIMISTIC_ADD',
         payload: tx2,
       });
+      expect(canUndo(added)).toBe(true);
+
       const rolledBack = transactionsReducer(added, {
         type: 'ROLLBACK_ADD',
         payload: { id: 'tx-2' },
@@ -121,6 +123,30 @@ describe('transactionsReducer', () => {
 
       expect(rolledBack.present).toEqual([tx1]);
       expect(rolledBack.pendingAdds['tx-2']).toBeUndefined();
+      expect(canUndo(rolledBack)).toBe(false);
+      expect(rolledBack.past).toEqual([]);
+    });
+
+    it('preserves earlier history when rolling back a subsequent optimistic add', () => {
+      let state = createInitialTransactionsState([tx1]);
+      state = transactionsReducer(state, {
+        type: 'OPTIMISTIC_ADD',
+        payload: tx2,
+      });
+      state = transactionsReducer(state, {
+        type: 'OPTIMISTIC_ADD',
+        payload: tx3,
+      });
+      state = transactionsReducer(state, {
+        type: 'ROLLBACK_ADD',
+        payload: { id: 'tx-3' },
+      });
+
+      expect(state.present).toEqual([tx2, tx1]);
+      expect(canUndo(state)).toBe(true);
+      const undone = transactionsReducer(state, { type: 'UNDO' });
+      expect(undone.present).toEqual([tx1]);
+      expect(canUndo(undone)).toBe(false);
     });
 
     it('ignores invalid transaction payload on OPTIMISTIC_ADD', () => {
@@ -155,12 +181,14 @@ describe('transactionsReducer', () => {
       expect(confirmed.present).toEqual([tx1, tx3]);
     });
 
-    it('rolls back optimistic delete to its original index', () => {
+    it('rolls back optimistic delete to its original index and pops stale history so canUndo is false', () => {
       const initial = createInitialTransactionsState([tx1, tx2, tx3]);
       const deleted = transactionsReducer(initial, {
         type: 'OPTIMISTIC_DELETE',
         payload: { id: 'tx-2' },
       });
+      expect(canUndo(deleted)).toBe(true);
+
       const rolledBack = transactionsReducer(deleted, {
         type: 'ROLLBACK_DELETE',
         payload: { id: 'tx-2' },
@@ -168,6 +196,8 @@ describe('transactionsReducer', () => {
 
       expect(rolledBack.present).toEqual([tx1, tx2, tx3]);
       expect(rolledBack.pendingDeletes['tx-2']).toBeUndefined();
+      expect(canUndo(rolledBack)).toBe(false);
+      expect(rolledBack.past).toEqual([]);
     });
   });
 

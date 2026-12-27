@@ -14,6 +14,7 @@ import {
 import {
   fetchTransactionsFromSheets as fetchSheetsWithRetry,
   buildGetTransactionsUrl,
+  postToSheets,
 } from './lib/fetchTransactionsFromSheets';
 import {
   transactionsReducer,
@@ -72,8 +73,9 @@ function AppContent() {
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
-  // Track pending background re-sync timer to prevent race conditions on rapid edits
+  // Track pending background re-sync timer & request sequence to prevent race conditions
   const resyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncRequestIdRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -101,18 +103,164 @@ function AppContent() {
     saveStoredTransactions(transactions);
   }, [transactions]);
 
+  /**
+   * Core function to fetch transactions from Google Sheets (Single Source of Truth)
+   * Uses retry + timeout + res.ok check from src/lib/fetchTransactionsFromSheets.ts
+   */
+  const syncTransactionsFromSheets = useCallback(
+    async (
+      targetUrl: string,
+      showNotification = false,
+      foreground = false
+    ): Promise<boolean> => {
+      const url = targetUrl.trim();
+      if (!url) return false;
+
+      const requestId = ++syncRequestIdRef.current;
+      setIsSyncing(true);
+      if (foreground) setIsForegroundSync(true);
+
+      try {
+        const getUrl = buildGetTransactionsUrl(url);
+        const result = await fetchSheetsWithRetry(getUrl);
+
+        if (requestId !== syncRequestIdRef.current) {
+          return false;
+        }
+
+        if (result.success && Array.isArray(result.data)) {
+          dispatch({ type: 'SET_TRANSACTIONS', payload: result.data });
+          saveStoredTransactions(result.data);
+          logger.info('Synced transactions from Google Sheets', {
+            count: result.data.length,
+            responseTimeMs: result.responseTimeMs,
+          });
+
+          if (showNotification) {
+            if (result.data.length > 0) {
+              addToast(
+                'success',
+                t('toasts.syncSuccess', { count: result.data.length })
+              );
+            } else {
+              addToast('info', t('toasts.syncEmpty'));
+            }
+          }
+          return true;
+        }
+
+        const errMessage = result.error || 'Unknown sync error';
+        logger.warn('Google Sheets sync failed', { error: errMessage });
+        if (showNotification) {
+          addToast('error', t('toasts.syncError', { message: errMessage }));
+        }
+        return false;
+      } catch (err: unknown) {
+        if (requestId !== syncRequestIdRef.current) {
+          return false;
+        }
+        logger.captureException(err, { action: 'syncTransactionsFromSheets' });
+        const errMessage = err instanceof Error ? err.message : String(err);
+        if (showNotification) {
+          addToast('error', t('toasts.syncError', { message: errMessage }));
+        }
+        return false;
+      } finally {
+        if (requestId === syncRequestIdRef.current) {
+          setIsSyncing(false);
+          setIsForegroundSync(false);
+        }
+      }
+    },
+    [addToast, t]
+  );
+
+  const scheduleResync = useCallback(
+    (targetUrl: string) => {
+      if (resyncTimerRef.current) {
+        clearTimeout(resyncTimerRef.current);
+      }
+      resyncTimerRef.current = setTimeout(() => {
+        resyncTimerRef.current = null;
+        void syncTransactionsFromSheets(targetUrl, false, false);
+      }, 2000);
+    },
+    [syncTransactionsFromSheets]
+  );
+
+  const syncHistoryDiffToSheets = useCallback(
+    async (currentList: Transaction[], targetList: Transaction[]) => {
+      const url = webAppUrl.trim();
+      if (!url) return;
+
+      if (resyncTimerRef.current) {
+        clearTimeout(resyncTimerRef.current);
+        resyncTimerRef.current = null;
+      }
+
+      const currentIds = new Set(currentList.map((tx) => tx.id));
+      const targetIds = new Set(targetList.map((tx) => tx.id));
+
+      const removed = currentList.filter((tx) => !targetIds.has(tx.id));
+      const restored = targetList.filter((tx) => !currentIds.has(tx.id));
+
+      if (removed.length === 0 && restored.length === 0) return;
+
+      try {
+        for (const tx of removed) {
+          await postToSheets(url, { action: 'delete', id: tx.id });
+        }
+        for (const tx of restored) {
+          await postToSheets(url, tx as unknown as Record<string, unknown>);
+        }
+        scheduleResync(url);
+      } catch (err: unknown) {
+        logger.captureException(err, { action: 'syncHistoryDiffToSheets' });
+        const errMessage = err instanceof Error ? err.message : String(err);
+        addToast('error', t('toasts.syncError', { message: errMessage }));
+      }
+    },
+    [webAppUrl, scheduleResync, addToast, t]
+  );
+
   // Undo / Redo handlers
   const handleUndo = useCallback(() => {
     if (!undoAvailable) return;
+    const currentPresent = txState.present;
+    const targetPresent = txState.past[txState.past.length - 1];
     dispatch({ type: 'UNDO' });
     addToast('info', t('toasts.undone'));
-  }, [undoAvailable, addToast, t]);
+    if (webAppUrl.trim() && targetPresent) {
+      void syncHistoryDiffToSheets(currentPresent, targetPresent);
+    }
+  }, [
+    undoAvailable,
+    txState.present,
+    txState.past,
+    webAppUrl,
+    syncHistoryDiffToSheets,
+    addToast,
+    t,
+  ]);
 
   const handleRedo = useCallback(() => {
     if (!redoAvailable) return;
+    const currentPresent = txState.present;
+    const targetPresent = txState.future[0];
     dispatch({ type: 'REDO' });
     addToast('info', t('toasts.redone'));
-  }, [redoAvailable, addToast, t]);
+    if (webAppUrl.trim() && targetPresent) {
+      void syncHistoryDiffToSheets(currentPresent, targetPresent);
+    }
+  }, [
+    redoAvailable,
+    txState.present,
+    txState.future,
+    webAppUrl,
+    syncHistoryDiffToSheets,
+    addToast,
+    t,
+  ]);
 
   // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)
   useEffect(() => {
@@ -149,81 +297,6 @@ function AppContent() {
   }, [undoAvailable, redoAvailable, handleUndo, handleRedo]);
 
   /**
-   * Core function to fetch transactions from Google Sheets (Single Source of Truth)
-   * Uses retry + timeout + res.ok check from src/lib/fetchTransactionsFromSheets.ts
-   */
-  const syncTransactionsFromSheets = useCallback(
-    async (
-      targetUrl: string,
-      showNotification = false,
-      foreground = false
-    ): Promise<boolean> => {
-      const url = targetUrl.trim();
-      if (!url) return false;
-
-      setIsSyncing(true);
-      if (foreground) setIsForegroundSync(true);
-
-      try {
-        const getUrl = buildGetTransactionsUrl(url);
-        const result = await fetchSheetsWithRetry(getUrl);
-
-        if (result.success && Array.isArray(result.data)) {
-          dispatch({ type: 'SET_TRANSACTIONS', payload: result.data });
-          saveStoredTransactions(result.data);
-          logger.info('Synced transactions from Google Sheets', {
-            count: result.data.length,
-            responseTimeMs: result.responseTimeMs,
-          });
-
-          if (showNotification) {
-            if (result.data.length > 0) {
-              addToast(
-                'success',
-                t('toasts.syncSuccess', { count: result.data.length })
-              );
-            } else {
-              addToast('info', t('toasts.syncEmpty'));
-            }
-          }
-          return true;
-        }
-
-        const errMessage = result.error || 'Unknown sync error';
-        logger.warn('Google Sheets sync failed', { error: errMessage });
-        if (showNotification) {
-          addToast('error', t('toasts.syncError', { message: errMessage }));
-        }
-        return false;
-      } catch (err: unknown) {
-        logger.captureException(err, { action: 'syncTransactionsFromSheets' });
-        const errMessage = err instanceof Error ? err.message : String(err);
-        if (showNotification) {
-          addToast('error', t('toasts.syncError', { message: errMessage }));
-        }
-        return false;
-      } finally {
-        setIsSyncing(false);
-        setIsForegroundSync(false);
-      }
-    },
-    [addToast, t]
-  );
-
-  const scheduleResync = useCallback(
-    (targetUrl: string) => {
-      if (resyncTimerRef.current) {
-        clearTimeout(resyncTimerRef.current);
-      }
-      resyncTimerRef.current = setTimeout(() => {
-        resyncTimerRef.current = null;
-        void syncTransactionsFromSheets(targetUrl, false, false);
-      }, 2000);
-    },
-    [syncTransactionsFromSheets]
-  );
-
-  /**
    * 1. Auto-fetch on initial load / mount
    */
   useEffect(() => {
@@ -243,7 +316,10 @@ function AppContent() {
   const handleAddTransaction = useCallback(
     async (newTxData: Omit<Transaction, 'id'>) => {
       setIsSaving(true);
-      const newId = 'tx-' + Date.now();
+      const newId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? 'tx-' + crypto.randomUUID()
+          : 'tx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
       const newTx: Transaction = {
         ...newTxData,
         id: newId,
@@ -255,14 +331,7 @@ function AppContent() {
 
       if (webAppUrl.trim()) {
         try {
-          await fetch(webAppUrl, {
-            method: 'POST',
-            mode: 'no-cors', // standard Google Apps Script Web App redirect pattern
-            headers: {
-              'Content-Type': 'text/plain;charset=utf-8',
-            },
-            body: JSON.stringify(newTx),
-          });
+          await postToSheets(webAppUrl, newTx as unknown as Record<string, unknown>);
 
           dispatch({ type: 'CONFIRM_ADD', payload: { id: newId } });
           addToast('success', t('toasts.savedSynced', { title: newTx.title }));
@@ -300,14 +369,7 @@ function AppContent() {
 
       if (webAppUrl.trim()) {
         try {
-          await fetch(webAppUrl, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: {
-              'Content-Type': 'text/plain;charset=utf-8',
-            },
-            body: JSON.stringify({ action: 'delete', id }),
-          });
+          await postToSheets(webAppUrl, { action: 'delete', id });
           dispatch({ type: 'CONFIRM_DELETE', payload: { id } });
           scheduleResync(webAppUrl);
         } catch (err: unknown) {

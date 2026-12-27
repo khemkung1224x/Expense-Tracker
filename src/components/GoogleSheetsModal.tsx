@@ -157,7 +157,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
 
   // Test Connection
   const handleTestConnection = async () => {
-    if (!inputUrl.trim()) {
+    const trimmedUrl = inputUrl.trim();
+    if (!trimmedUrl) {
       setTestStatus({
         status: 'error',
         message: t('sheetsModal.urlRequiredInline'),
@@ -170,14 +171,18 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
       message: t('sheetsModal.testing'),
     });
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10_000);
+
     try {
-      const pingUrl = inputUrl.includes('?')
-        ? `${inputUrl}&action=ping`
-        : `${inputUrl}?action=ping`;
+      const pingUrl = trimmedUrl.includes('?')
+        ? `${trimmedUrl}&action=ping`
+        : `${trimmedUrl}?action=ping`;
 
       const res = await fetch(pingUrl, {
         method: 'GET',
         mode: 'cors',
+        signal: controller.signal,
       });
 
       if (!res.ok) {
@@ -190,16 +195,25 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
           status: 'success',
           message: t('sheetsModal.testSuccess'),
         });
-        onSaveWebAppUrl(inputUrl);
+        onSaveWebAppUrl(trimmedUrl);
       } else {
         throw new Error(data.message || 'Invalid response');
       }
     } catch (err: unknown) {
-      const errMessage = err instanceof Error ? err.message : String(err);
+      const isAbort =
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError');
+      const errMessage = isAbort
+        ? 'Request timed out (10s)'
+        : err instanceof Error
+        ? err.message
+        : String(err);
       setTestStatus({
         status: 'error',
         message: `${t('sheetsModal.testErrorPrefix')} ${errMessage}`,
       });
+    } finally {
+      clearTimeout(timeoutId);
     }
   };
 

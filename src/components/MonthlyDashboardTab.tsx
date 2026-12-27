@@ -40,10 +40,13 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
 
   const currentDate = new Date();
   const currentYear = currentDate.getFullYear();
-  const [selectedMonth, setSelectedMonth] = useState<number>(
-    currentDate.getMonth() + 1
-  );
-  const [selectedYear, setSelectedYear] = useState<number>(currentYear);
+  const [{ month: selectedMonth, year: selectedYear }, setPeriod] = useState<{
+    month: number;
+    year: number;
+  }>(() => ({
+    month: currentDate.getMonth() + 1,
+    year: currentYear,
+  }));
   const [filterCategory, setFilterCategory] = useState<string>('all');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
@@ -65,23 +68,19 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
 
   // Month navigation
   const handlePrevMonth = useCallback(() => {
-    setSelectedMonth((prev) => {
-      if (prev === 1) {
-        setSelectedYear((y) => y - 1);
-        return 12;
-      }
-      return prev - 1;
-    });
+    setPeriod((prev) =>
+      prev.month === 1
+        ? { month: 12, year: prev.year - 1 }
+        : { month: prev.month - 1, year: prev.year }
+    );
   }, []);
 
   const handleNextMonth = useCallback(() => {
-    setSelectedMonth((prev) => {
-      if (prev === 12) {
-        setSelectedYear((y) => y + 1);
-        return 1;
-      }
-      return prev + 1;
-    });
+    setPeriod((prev) =>
+      prev.month === 12
+        ? { month: 1, year: prev.year + 1 }
+        : { month: prev.month + 1, year: prev.year }
+    );
   }, []);
 
   // Calculate monthly summary
@@ -165,7 +164,9 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
 
           <select
             value={selectedMonth}
-            onChange={(e) => setSelectedMonth(Number(e.target.value))}
+            onChange={(e) =>
+              setPeriod((prev) => ({ ...prev, month: Number(e.target.value) }))
+            }
             aria-label={t('annual.colMonth')}
             className={`min-h-[40px] px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >
@@ -178,7 +179,9 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
 
           <select
             value={selectedYear}
-            onChange={(e) => setSelectedYear(Number(e.target.value))}
+            onChange={(e) =>
+              setPeriod((prev) => ({ ...prev, year: Number(e.target.value) }))
+            }
             aria-label={t('annual.selectYear')}
             className={`min-h-[40px] px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   fetchTransactionsFromSheets,
+  postToSheets,
   buildGetTransactionsUrl,
   CircuitBreaker,
   SHEETS_CONFIG,
@@ -201,6 +202,33 @@ describe('fetchTransactionsFromSheets', () => {
     expect(getCircuitBreakerStatus().failureCount).toBe(1);
   });
 
+  it('short-circuits without calling fetch once circuit breaker opens after failureThreshold failures', async () => {
+    const fetchMock = vi.fn().mockRejectedValue(new Error('Offline'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    for (let i = 0; i < SHEETS_CONFIG.failureThreshold; i++) {
+      const res = await fetchTransactionsFromSheets(
+        'https://script.google.com/macros/s/test/exec',
+        { maxRetries: 0, baseDelayMs: 0 }
+      );
+      expect(res.success).toBe(false);
+    }
+
+    expect(getCircuitBreakerStatus().state).toBe('open');
+    expect(fetchMock).toHaveBeenCalledTimes(SHEETS_CONFIG.failureThreshold);
+
+    const blockedResult = await fetchTransactionsFromSheets(
+      'https://script.google.com/macros/s/test/exec',
+      { maxRetries: 0, baseDelayMs: 0 }
+    );
+
+    expect(blockedResult).toEqual({
+      success: false,
+      error: 'Circuit breaker is open. Please retry shortly.',
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(SHEETS_CONFIG.failureThreshold);
+  });
+
   it('buildGetTransactionsUrl appends action=getTransactions safely', () => {
     expect(buildGetTransactionsUrl('')).toBe('');
     expect(
@@ -242,5 +270,105 @@ describe('fetchTransactionsFromSheets', () => {
     cb.recordResult(true);
     expect(cb.getStatus().state).toBe('closed');
     expect(cb.getStatus().failureCount).toBe(0);
+  });
+});
+
+describe('postToSheets', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('posts JSON payload with cors mode and returns parsed response on success', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({ success: true, id: 'tx-123' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const payload = { id: 'tx-123', title: 'Coffee', amount: 65 };
+    const result = await postToSheets(
+      'https://script.google.com/macros/s/test/exec',
+      payload
+    );
+
+    expect(result).toEqual({ success: true, id: 'tx-123' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0];
+    expect(calledUrl).toBe('https://script.google.com/macros/s/test/exec');
+    expect(calledInit.method).toBe('POST');
+    expect(calledInit.mode).toBe('cors');
+    expect(calledInit.headers).toEqual({
+      'Content-Type': 'text/plain;charset=utf-8',
+    });
+    expect(calledInit.body).toBe(JSON.stringify(payload));
+    expect(calledInit.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('throws an Error with HTTP status when response is not ok (HTTP 500)', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 500,
+      statusText: 'Internal Server Error',
+      json: async () => ({}),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      postToSheets('https://script.google.com/macros/s/test/exec', {
+        id: 'tx-1',
+      })
+    ).rejects.toThrow('HTTP 500');
+  });
+
+  it('throws an Error when response JSON has success: false', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      json: async () => ({ success: false, error: 'Sheet permission denied' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(
+      postToSheets('https://script.google.com/macros/s/test/exec', {
+        id: 'tx-1',
+      })
+    ).rejects.toThrow('Sheet permission denied');
+  });
+
+  it('aborts and throws timeout error when request exceeds timeoutMs', async () => {
+    vi.useFakeTimers();
+
+    const fetchMock = vi.fn().mockImplementation(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          const signal = init?.signal;
+          if (signal) {
+            signal.addEventListener('abort', () => {
+              const abortErr = new Error('The operation was aborted.');
+              abortErr.name = 'AbortError';
+              reject(abortErr);
+            });
+          }
+        })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const promise = postToSheets(
+      'https://script.google.com/macros/s/test/exec',
+      { id: 'tx-1' },
+      300
+    );
+
+    const assertion = expect(promise).rejects.toThrow('timed out after 300ms');
+    await vi.advanceTimersByTimeAsync(300);
+    await assertion;
   });
 });

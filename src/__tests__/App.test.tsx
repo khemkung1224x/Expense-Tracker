@@ -1,13 +1,22 @@
 import React from 'react';
-import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
+import { resetCircuitBreaker } from '../lib/fetchTransactionsFromSheets';
+
+const TEST_SHEETS_URL = 'https://script.google.com/macros/s/test-sheet/exec';
+const TEST_SHEETS_URL_2 = 'https://script.google.com/macros/s/test-sheet-2/exec';
 
 describe('App integration flow', () => {
   beforeEach(() => {
     localStorage.clear();
     document.documentElement.classList.remove('dark');
+    resetCircuitBreaker();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('adds a transaction via EntryFormTab, shows it in recent transactions and Monthly Dashboard, and supports Undo/Redo via keyboard shortcuts (with no Navbar Undo/Redo buttons)', async () => {
@@ -116,5 +125,210 @@ describe('App integration flow', () => {
     expect(
       screen.getByRole('button', { name: 'Switch language' })
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('CR-004: rolls back optimistic add and shows error toast when Google Sheets POST fails', async () => {
+    localStorage.setItem('EXPENSE_TRACKER_APPS_SCRIPT_URL', TEST_SHEETS_URL);
+
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (_input, init) => {
+        if (init?.method === 'POST') {
+          return {
+            ok: false,
+            status: 500,
+            statusText: 'Internal Server Error',
+            text: async () => '',
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, transactions: [] }),
+        } as Response;
+      });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // Wait for initial sync to finish so EntryFormTab is visible
+    const amountInput = await screen.findByLabelText(/จำนวนเงิน/i);
+    const titleInput = screen.getByLabelText(/ชื่อรายการ/i);
+
+    await user.type(amountInput, '180');
+    await user.type(titleInput, 'ชาเขียวเย็น');
+    await user.click(screen.getByRole('button', { name: /บันทึกรายจ่าย/i }));
+
+    // POST failed -> transaction should be rolled back and error toast displayed
+    await waitFor(() => {
+      expect(screen.queryByText('ชาเขียวเย็น')).not.toBeInTheDocument();
+      expect(screen.getByText('รวม 0 รายการ')).toBeInTheDocument();
+    });
+
+    const alerts = screen.getAllByRole('alert');
+    expect(alerts.some((el) => el.textContent?.includes('HTTP 500'))).toBe(true);
+    expect(fetchSpy).toHaveBeenCalledWith(
+      TEST_SHEETS_URL,
+      expect.objectContaining({
+        method: 'POST',
+        mode: 'cors',
+      })
+    );
+  });
+
+  it('CR-005: syncs Undo and Redo diffs with Google Sheets via postToSheets', async () => {
+    localStorage.setItem('EXPENSE_TRACKER_APPS_SCRIPT_URL', TEST_SHEETS_URL);
+
+    const postBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      if (init?.method === 'POST') {
+        const parsed = JSON.parse(String(init.body)) as Record<string, unknown>;
+        postBodies.push(parsed);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ success: true }),
+        } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, transactions: [] }),
+      } as Response;
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const amountInput = await screen.findByLabelText(/จำนวนเงิน/i);
+    const titleInput = screen.getByLabelText(/ชื่อรายการ/i);
+
+    await user.type(amountInput, '320');
+    await user.type(titleInput, 'ก๋วยเตี๋ยวเรือ');
+    await user.click(screen.getByRole('button', { name: /บันทึกรายจ่าย/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('ก๋วยเตี๋ยวเรือ')).toBeInTheDocument();
+      expect(postBodies.length).toBe(1);
+    });
+
+    const createdId = String(postBodies[0].id);
+    expect(createdId).toMatch(/^tx-/);
+
+    // Undo via Ctrl+Z should send delete action to Google Sheets
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(screen.queryByText('ก๋วยเตี๋ยวเรือ')).not.toBeInTheDocument();
+      expect(postBodies.length).toBe(2);
+    });
+    expect(postBodies[1]).toEqual({ action: 'delete', id: createdId });
+
+    // Redo via Ctrl+Y should re-post the restored transaction to Google Sheets
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
+
+    await waitFor(() => {
+      expect(screen.getByText('ก๋วยเตี๋ยวเรือ')).toBeInTheDocument();
+      expect(postBodies.length).toBe(3);
+    });
+    expect(postBodies[2]).toMatchObject({
+      id: createdId,
+      title: 'ก๋วยเตี๋ยวเรือ',
+      amount: 320,
+    });
+  });
+
+  it('CR-007: keeps the latest sync result when overlapping syncTransactionsFromSheets requests resolve out of order', async () => {
+    localStorage.setItem('EXPENSE_TRACKER_APPS_SCRIPT_URL', TEST_SHEETS_URL);
+
+    let resolveFirst!: (value: Response) => void;
+    let resolveSecond!: (value: Response) => void;
+    let getCallCount = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => {
+      getCallCount += 1;
+      if (getCallCount === 1) {
+        return new Promise<Response>((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      return new Promise<Response>((resolve) => {
+        resolveSecond = resolve;
+      });
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    // First sync request is now in flight
+    await waitFor(() => {
+      expect(getCallCount).toBe(1);
+    });
+
+    // Open Google Sheets modal and save a new URL to trigger a second overlapping sync
+    const sheetsButton = screen.getByRole('button', {
+      name: 'ตั้งค่า Google Sheets',
+    });
+    await user.click(sheetsButton);
+
+    const dialog = screen.getByRole('dialog');
+    const urlInput = within(dialog).getByLabelText(/Google Apps Script Web App URL/i);
+    await user.clear(urlInput);
+    await user.type(urlInput, TEST_SHEETS_URL_2);
+    await user.click(within(dialog).getByRole('button', { name: 'บันทึก' }));
+
+    await waitFor(() => {
+      expect(getCallCount).toBe(2);
+    });
+
+    // Close modal so EntryFormTab is easy to assert
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    // Resolve the SECOND (latest) request first
+    resolveSecond({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        transactions: [
+          {
+            id: 'tx-latest',
+            date: '2026-12-27',
+            type: 'expense',
+            title: 'รายการล่าสุด',
+            amount: 500,
+            category: 'อาหาร',
+            wallet: 'SCB',
+          },
+        ],
+      }),
+    } as Response);
+
+    expect(await screen.findByText('รายการล่าสุด')).toBeInTheDocument();
+
+    // Now resolve the FIRST (stale) request with older data
+    resolveFirst({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        transactions: [
+          {
+            id: 'tx-stale',
+            date: '2026-12-26',
+            type: 'expense',
+            title: 'รายการเก่าที่ตอบช้า',
+            amount: 99,
+            category: 'อาหาร',
+            wallet: 'SCB',
+          },
+        ],
+      }),
+    } as Response);
+
+    // Give microtasks a chance to flush and confirm latest result was NOT overwritten
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText('รายการล่าสุด')).toBeInTheDocument();
+    expect(screen.queryByText('รายการเก่าที่ตอบช้า')).not.toBeInTheDocument();
   });
 });

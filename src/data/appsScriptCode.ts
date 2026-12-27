@@ -12,6 +12,23 @@ export const GOOGLE_APPS_SCRIPT_CODE = `/**
 
 const SHEET_NAME = 'Transactions';
 const HEADERS = ['Timestamp', 'Date', 'Type', 'Title', 'Amount', 'Category', 'Wallet', 'ID'];
+const MAX_TITLE_LENGTH = 200;
+const MAX_AMOUNT = 100000000;
+
+/**
+ * ป้องกัน Google Sheets Formula Injection สำหรับค่าที่ขึ้นต้นด้วย =, +, -, @, \\t หรือ \\r
+ */
+function escapeSheetFormula(value) {
+  const raw = String(value == null ? '' : value);
+  if (/^[=+\\-@\\t\\r]/.test(raw)) {
+    return "'" + raw;
+  }
+  const trimmed = raw.trim();
+  if (/^[=+\\-@\\t\\r]/.test(trimmed)) {
+    return "'" + trimmed;
+  }
+  return trimmed;
+}
 
 /**
  * ฟังก์ชันเริ่มต้นสำหรับสร้างหรือดึง Sheet สำหรับเก็บข้อมูล
@@ -95,15 +112,21 @@ function handleApiGet(e) {
         formattedDate = String(rawDate).trim();
       }
 
+      const parsedCreatedAt = row[0] ? new Date(row[0]) : null;
+      const createdAt =
+        parsedCreatedAt && !isNaN(parsedCreatedAt.getTime())
+          ? parsedCreatedAt.toISOString()
+          : '';
+
       transactions.push({
         id: String(row[7] || ('TX_' + i)),
         date: formattedDate,
-        type: String(row[2]).toLowerCase(),
-        title: String(row[3]),
+        type: String(row[2] == null ? '' : row[2]).trim().toLowerCase(),
+        title: String(row[3] == null ? '' : row[3]),
         amount: Number(row[4]) || 0,
-        category: String(row[5]),
-        wallet: String(row[6]),
-        createdAt: row[0] ? new Date(row[0]).toISOString() : ''
+        category: String(row[5] == null ? '' : row[5]).trim(),
+        wallet: String(row[6] == null ? '' : row[6]).trim(),
+        createdAt: createdAt
       });
     }
 
@@ -129,71 +152,123 @@ function handleApiGet(e) {
  */
 function doPost(e) {
   try {
-    const sheet = getOrCreateSheet();
     let data;
-    
-    if (e.postData && e.postData.contents) {
+
+    if (e && e.postData && e.postData.contents) {
       data = JSON.parse(e.postData.contents);
-    } else if (e.parameter) {
+    } else if (e && e.parameter) {
       data = e.parameter;
     } else {
-      throw new Error('ไม่พบข้อมูลส่งมา (No data provided)');
-    }
-
-    // 1. ตรวจสอบคำสั่งลบรายการ
-    if (data.action === 'delete' && data.id) {
-      const rows = sheet.getDataRange().getValues();
-      let deleted = false;
-      for (let i = rows.length - 1; i >= 1; i--) {
-        if (String(rows[i][7]) === String(data.id)) {
-          sheet.deleteRow(i + 1);
-          deleted = true;
-          break;
-        }
-      }
       return createJsonResponse({
-        success: true,
-        message: deleted ? 'ลบรายการสำเร็จ' : 'ไม่พบรายการที่ต้องการลบ',
-        id: data.id
+        success: false,
+        error: 'ไม่พบข้อมูลส่งมา (No data provided)'
       });
     }
 
-    const items = Array.isArray(data) ? data : (data.items || [data]);
-    const timestamp = new Date();
-    const addedRows = [];
+    const lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      const sheet = getOrCreateSheet();
 
-    items.forEach(function(item) {
-      const id = item.id || Utilities.getUuid();
-      const date = item.date || Utilities.formatDate(timestamp, 'Asia/Bangkok', 'yyyy-MM-dd');
-      const type = item.type || 'expense';
-      const title = item.title || 'ไม่มีชื่อรายการ';
-      const amount = Number(item.amount) || 0;
-      const category = item.category || 'อื่นๆ';
-      const wallet = item.wallet || 'เงินสด';
+      // 1. ตรวจสอบคำสั่งลบรายการ
+      if (data.action === 'delete' && data.id) {
+        const rows = sheet.getDataRange().getValues();
+        let deleted = false;
+        for (let i = rows.length - 1; i >= 1; i--) {
+          if (String(rows[i][7]) === String(data.id)) {
+            sheet.deleteRow(i + 1);
+            deleted = true;
+            break;
+          }
+        }
+        return createJsonResponse({
+          success: true,
+          message: deleted ? 'ลบรายการสำเร็จ' : 'ไม่พบรายการที่ต้องการลบ',
+          id: data.id
+        });
+      }
 
-      sheet.appendRow([
-        timestamp,
-        date,
-        type,
-        title,
-        amount,
-        category,
-        wallet,
-        id
-      ]);
+      const items = Array.isArray(data) ? data : (data.items || [data]);
+      if (!items.length) {
+        return createJsonResponse({
+          success: false,
+          error: 'ไม่พบรายการที่จะบันทึก'
+        });
+      }
 
-      addedRows.push({ id, date, type, title, amount, category, wallet });
-    });
+      const timestamp = new Date();
+      const validatedItems = [];
 
-    return createJsonResponse({
-      success: true,
-      message: 'บันทึกข้อมูลเรียบร้อยแล้ว (' + addedRows.length + ' รายการ)',
-      data: addedRows
-    });
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (!item || typeof item !== 'object') {
+          return createJsonResponse({
+            success: false,
+            error: 'ข้อมูลรายการไม่ถูกต้อง'
+          });
+        }
+
+        const type = typeof item.type === 'string' ? item.type.trim() : '';
+        if (type !== 'income' && type !== 'expense') {
+          return createJsonResponse({
+            success: false,
+            error: 'ประเภทรายการต้องเป็น income หรือ expense เท่านั้น'
+          });
+        }
+
+        const amount = Number(item.amount);
+        if (!Number.isFinite(amount) || amount <= 0 || amount > MAX_AMOUNT) {
+          return createJsonResponse({
+            success: false,
+            error: 'จำนวนเงินต้องเป็นตัวเลขมากกว่า 0 และไม่เกิน ' + MAX_AMOUNT
+          });
+        }
+
+        const title = typeof item.title === 'string' ? item.title.trim() : '';
+        if (!title || title.length > MAX_TITLE_LENGTH) {
+          return createJsonResponse({
+            success: false,
+            error: 'ชื่อรายการต้องไม่ว่างและไม่เกิน ' + MAX_TITLE_LENGTH + ' ตัวอักษร'
+          });
+        }
+
+        const id = item.id || Utilities.getUuid();
+        const date = item.date || Utilities.formatDate(timestamp, 'Asia/Bangkok', 'yyyy-MM-dd');
+        const category = item.category || 'อื่นๆ';
+        const wallet = item.wallet || 'เงินสด';
+
+        validatedItems.push({ id, date, type, title, amount, category, wallet });
+      }
+
+      const addedRows = [];
+      validatedItems.forEach(function(item) {
+        sheet.appendRow([
+          timestamp,
+          escapeSheetFormula(item.date),
+          escapeSheetFormula(item.type),
+          escapeSheetFormula(item.title),
+          item.amount,
+          escapeSheetFormula(item.category),
+          escapeSheetFormula(item.wallet),
+          escapeSheetFormula(item.id)
+        ]);
+
+        addedRows.push(item);
+      });
+
+      return createJsonResponse({
+        success: true,
+        message: 'บันทึกข้อมูลเรียบร้อยแล้ว (' + addedRows.length + ' รายการ)',
+        data: addedRows
+      });
+    } finally {
+      lock.releaseLock();
+    }
 
   } catch (err) {
     return createJsonResponse({
       success: false,
+      error: 'เกิดข้อผิดพลาด: ' + err.toString(),
       message: 'เกิดข้อผิดพลาด: ' + err.toString()
     }, 500);
   }

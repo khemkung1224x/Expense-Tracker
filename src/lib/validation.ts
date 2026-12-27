@@ -42,6 +42,22 @@ export interface ValidationResult {
 }
 
 /**
+ * Prefixes spreadsheet formula-triggering values (=, +, -, @, \t, \r)
+ * with a leading single quote to prevent formula injection in Google Sheets / CSV.
+ */
+export function escapeFormulaValue(input: string): string {
+  if (typeof input !== 'string') return '';
+  if (/^[=+\-@\t\r]/.test(input)) {
+    return `'${input}`;
+  }
+  const trimmed = input.trim();
+  if (/^[=+\-@\t\r]/.test(trimmed)) {
+    return `'${trimmed}`;
+  }
+  return input;
+}
+
+/**
  * Strips XSS-prone characters (< > " ' `) and ASCII control characters,
  * trims whitespace, and clamps length to MAX_TITLE_LENGTH.
  */
@@ -161,7 +177,7 @@ export function isValidTransaction(item: unknown): item is Transaction {
     typeof tx.id === 'string' &&
     tx.id.trim().length > 0 &&
     typeof tx.date === 'string' &&
-    tx.date.trim().length > 0 &&
+    isValidDateString(tx.date) &&
     (tx.type === 'income' || tx.type === 'expense') &&
     typeof tx.title === 'string' &&
     tx.title.trim().length > 0 &&
@@ -169,6 +185,7 @@ export function isValidTransaction(item: unknown): item is Transaction {
     Number.isFinite(tx.amount) &&
     tx.amount >= 0 &&
     typeof tx.category === 'string' &&
-    typeof tx.wallet === 'string'
+    typeof tx.wallet === 'string' &&
+    VALID_WALLETS.includes(tx.wallet as WalletType)
   );
 }

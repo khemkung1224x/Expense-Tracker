@@ -483,6 +483,16 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
       { id: '7', date: '2026-10-12', type: 'expense', title: 'อาหารและกาแฟ', amount: 240, category: 'อาหาร', wallet: 'เงินสด' }
     ];
 
+    // HTML escaping helper to prevent Stored XSS
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     // LocalStorage helper
     function getStoredTransactions() {
       try {
@@ -506,6 +516,16 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
     // Init
     window.addEventListener('DOMContentLoaded', () => {
       document.getElementById('input-date').value = new Date().toISOString().split('T')[0];
+      const recentList = document.getElementById('recent-list');
+      if (recentList) {
+        recentList.addEventListener('click', (event) => {
+          const btn = event.target.closest('[data-delete-id]');
+          if (btn && recentList.contains(btn)) {
+            const id = btn.getAttribute('data-delete-id');
+            if (id) deleteTransaction(id);
+          }
+        });
+      }
       populateCategories();
       populateDropdownYears();
       renderAll();
@@ -587,7 +607,7 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
     function populateCategories() {
       const select = document.getElementById('select-category');
       const cats = currentType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
-      select.innerHTML = cats.map(c => '<option value="' + c + '">' + c + '</option>').join('');
+      select.innerHTML = cats.map(c => '<option value="' + escapeHtml(c) + '">' + escapeHtml(c) + '</option>').join('');
 
       // quick suggestions
       const quickDiv = document.getElementById('quick-titles');
@@ -595,7 +615,7 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
         ? ['เงินเดือน', 'รับจ้างฟรีแลนซ์', 'มีคนโอนให้', 'ขายของ']
         : ['อาหารมื้อเที่ยง', 'กาแฟสด', 'ค่าน้ำมัน', 'ของใช้จำเป็น', 'ช้อปปิ้ง'];
       quickDiv.innerHTML = quickItems.map(item => 
-        '<button type="button" onclick="setQuickTitle(\\'' + item + '\\')" class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600">' + item + '</button>'
+        '<button type="button" onclick="setQuickTitle(\\'' + escapeHtml(item) + '\\')" class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600">' + escapeHtml(item) + '</button>'
       ).join('');
     }
 
@@ -706,19 +726,19 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
               (isInc ? '+' : '-') +
             '</div>' +
             '<div class="min-w-0">' +
-              '<div class="font-semibold text-xs sm:text-sm text-slate-900 truncate">' + tx.title + '</div>' +
+              '<div class="font-semibold text-xs sm:text-sm text-slate-900 truncate">' + escapeHtml(tx.title) + '</div>' +
               '<div class="flex flex-wrap items-center gap-2 mt-0.5">' +
-                '<span class="text-[11px] text-slate-400">' + tx.date + '</span>' +
-                '<span class="text-[11px] px-2 py-0.2 rounded-md bg-slate-100 text-slate-600">' + tx.category + '</span>' +
-                '<span class="text-[10px] px-2 py-0.2 rounded-md font-semibold border ' + w.badge + '">' + w.icon + ' ' + w.name + '</span>' +
+                '<span class="text-[11px] text-slate-400">' + escapeHtml(tx.date) + '</span>' +
+                '<span class="text-[11px] px-2 py-0.2 rounded-md bg-slate-100 text-slate-600">' + escapeHtml(tx.category) + '</span>' +
+                '<span class="text-[10px] px-2 py-0.2 rounded-md font-semibold border ' + w.badge + '">' + escapeHtml(w.icon) + ' ' + escapeHtml(w.name) + '</span>' +
               '</div>' +
             '</div>' +
           '</div>' +
           '<div class="flex items-center gap-2 flex-shrink-0">' +
             '<span class="text-xs sm:text-sm font-bold ' + (isInc ? 'text-emerald-600' : 'text-rose-600') + '">' +
-              (isInc ? '+' : '-') + '฿' + tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 }) +
+              (isInc ? '+' : '-') + '฿' + Number(tx.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 }) +
             '</span>' +
-            '<button onclick="deleteTransaction(\\'' + tx.id + '\\')" class="text-slate-400 hover:text-rose-600 p-1 text-xs">✕</button>' +
+            '<button type="button" data-delete-id="' + escapeHtml(tx.id) + '" class="text-slate-400 hover:text-rose-600 p-1 text-xs">✕</button>' +
           '</div>' +
         '</div>';
       }).join('');
@@ -821,7 +841,7 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
         const bal = d.inc - d.exp;
         return '<div class="p-3.5 rounded-xl border bg-slate-50/50 border-slate-200">' +
           '<div class="flex items-center justify-between mb-1.5">' +
-            '<span class="font-bold text-xs text-slate-800">' + w.icon + ' ' + w.name + '</span>' +
+            '<span class="font-bold text-xs text-slate-800">' + escapeHtml(w.icon) + ' ' + escapeHtml(w.name) + '</span>' +
             '<span class="text-[10px] font-semibold px-2 py-0.2 rounded-full border ' + 
               (bal >= 0 ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-rose-50 text-rose-800 border-rose-200') + '">' +
               (bal >= 0 ? 'คงเหลือ' : 'ติดลบ') +
@@ -845,11 +865,11 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
           const isInc = tx.type === 'income';
           return '<div class="py-2.5 flex items-center justify-between gap-3 text-xs">' +
             '<div class="min-w-0">' +
-              '<div class="font-semibold text-slate-900 truncate">' + tx.title + '</div>' +
-              '<div class="text-slate-400 text-[11px]">' + tx.date + ' • ' + tx.category + ' • ' + w.name + '</div>' +
+              '<div class="font-semibold text-slate-900 truncate">' + escapeHtml(tx.title) + '</div>' +
+              '<div class="text-slate-400 text-[11px]">' + escapeHtml(tx.date) + ' • ' + escapeHtml(tx.category) + ' • ' + escapeHtml(w.name) + '</div>' +
             '</div>' +
             '<div class="font-bold ' + (isInc ? 'text-emerald-600' : 'text-rose-600') + '">' +
-              (isInc ? '+' : '-') + '฿' + tx.amount.toLocaleString('th-TH', { minimumFractionDigits: 2 }) +
+              (isInc ? '+' : '-') + '฿' + Number(tx.amount || 0).toLocaleString('th-TH', { minimumFractionDigits: 2 }) +
             '</div>' +
           '</div>';
         }).join('');
@@ -899,7 +919,7 @@ export const STANDALONE_HTML_CONTENT = `<!DOCTYPE html>
         return '<div class="flex items-center justify-between text-xs p-1 rounded hover:bg-slate-50">' +
           '<div class="flex items-center gap-2 truncate pr-2">' +
             '<span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background-color:' + c + '"></span>' +
-            '<span class="text-slate-700 truncate">' + label + '</span>' +
+            '<span class="text-slate-700 truncate">' + escapeHtml(label) + '</span>' +
           '</div>' +
           '<div class="text-right flex-shrink-0">' +
             '<span class="text-slate-400 text-[11px] mr-2">' + pct + '%</span>' +
