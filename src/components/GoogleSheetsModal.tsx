@@ -217,7 +217,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 dark:bg-slate-950/75 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/50 dark:bg-slate-950/75 backdrop-blur-xs animate-backdrop-in"
       role="dialog"
       aria-modal="true"
       aria-labelledby="sheets-modal-title"
@@ -225,7 +225,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white dark:bg-slate-900 rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-modal-in pb-safe sm:pb-0">
         {/* Header */}
         <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -249,7 +249,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
             type="button"
             onClick={onClose}
             aria-label={t('common.close')}
-            className={`p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${FOCUS_RING}`}
+            className={`min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all duration-150 active:scale-95 cursor-pointer ${FOCUS_RING}`}
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>

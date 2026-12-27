@@ -20,7 +20,7 @@ export const Toast: React.FC<ToastProps> = React.memo(({ toasts, onDismiss }) =>
       aria-live="polite"
       aria-atomic="false"
       aria-label="Notifications"
-      className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none"
+      className="fixed top-4 right-3 sm:right-4 left-3 sm:left-auto z-50 flex flex-col gap-2 sm:max-w-sm sm:w-full pointer-events-none"
     >
       {toasts.map((toast) => (
         <ToastItem key={toast.id} toast={toast} onDismiss={onDismiss} />

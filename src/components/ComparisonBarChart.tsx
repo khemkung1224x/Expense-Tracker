@@ -26,7 +26,7 @@ export const ComparisonBarChart: React.FC<ComparisonBarChartProps> = React.memo(
   const availableHeight = 160;
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm transition-colors">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm hover:shadow-md transition-all duration-200">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-6">
         <div>
           <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">

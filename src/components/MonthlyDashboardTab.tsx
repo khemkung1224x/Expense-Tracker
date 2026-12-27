@@ -158,7 +158,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
             onClick={handlePrevMonth}
             aria-label={t('monthly.prevMonth')}
             title={t('monthly.prevMonth')}
-            className={`p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${FOCUS_RING}`}
+            className={`min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all duration-150 active:scale-95 cursor-pointer ${FOCUS_RING}`}
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -167,7 +167,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
             aria-label={t('annual.colMonth')}
-            className={`px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
+            className={`min-h-[40px] px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >
             {MONTH_NUMBERS.map((m) => (
               <option key={m} value={m}>
@@ -180,7 +180,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
             aria-label={t('annual.selectYear')}
-            className={`px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
+            className={`min-h-[40px] px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >
             {availableYears.map((yr) => (
               <option key={yr} value={yr}>
@@ -194,7 +194,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
             onClick={handleNextMonth}
             aria-label={t('monthly.nextMonth')}
             title={t('monthly.nextMonth')}
-            className={`p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${FOCUS_RING}`}
+            className={`min-h-[40px] min-w-[40px] flex items-center justify-center p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all duration-150 active:scale-95 cursor-pointer ${FOCUS_RING}`}
           >
             <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -204,7 +204,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
       {/* 3 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         {/* Total Income */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('monthly.totalIncome')}
@@ -227,7 +227,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
         </div>
 
         {/* Total Expense */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('monthly.totalExpense')}
@@ -250,7 +250,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
         </div>
 
         {/* Net Balance */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('monthly.netSavings')}
@@ -319,7 +319,7 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
             return (
               <div
                 key={wKey}
-                className={`p-3.5 rounded-xl border ${cfg.bgLight} dark:bg-slate-800/60 ${cfg.border} dark:border-slate-700`}
+                className={`p-3.5 rounded-xl border ${cfg.bgLight} dark:bg-slate-800/60 ${cfg.border} dark:border-slate-700 hover:shadow-sm hover:-translate-y-0.5 transition-all duration-200`}
               >
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="font-bold text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">

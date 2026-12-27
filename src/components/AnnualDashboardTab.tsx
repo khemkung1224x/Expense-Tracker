@@ -167,7 +167,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
           type="button"
           aria-pressed={walletFilter === 'all'}
           onClick={() => setWalletFilter('all')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
+          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'all'
               ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm border border-slate-200/60 dark:border-slate-700'
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
@@ -181,7 +181,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
           type="button"
           aria-pressed={walletFilter === 'SCB'}
           onClick={() => setWalletFilter('SCB')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
+          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'SCB'
               ? 'bg-purple-100 dark:bg-purple-950/70 text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-purple-700 shadow-sm'
               : 'text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40'
@@ -196,7 +196,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
           type="button"
           aria-pressed={walletFilter === 'K+'}
           onClick={() => setWalletFilter('K+')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
+          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'K+'
               ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700 shadow-sm'
               : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
@@ -211,7 +211,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
           type="button"
           aria-pressed={walletFilter === 'BAAC'}
           onClick={() => setWalletFilter('BAAC')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
+          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'BAAC'
               ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-700 shadow-sm'
               : 'text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40'
@@ -226,7 +226,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
           type="button"
           aria-pressed={walletFilter === 'เงินสด'}
           onClick={() => setWalletFilter('เงินสด')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
+          className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 active:scale-95 flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'เงินสด'
               ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-700 shadow-sm'
               : 'text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
@@ -240,7 +240,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
       {/* 4 Annual Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {/* Total Income */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('annual.totalIncome')}
@@ -257,7 +257,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
         </div>
 
         {/* Total Expense */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('annual.totalExpense')}
@@ -274,7 +274,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
         </div>
 
         {/* Accumulated Net Balance */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('annual.netBalance')}
@@ -297,7 +297,7 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(
         </div>
 
         {/* Savings Rate */}
-        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all duration-200">
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
               {t('annual.savingsRate')}

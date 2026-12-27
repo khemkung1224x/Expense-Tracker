@@ -365,7 +365,7 @@ function AppContent() {
   const showSkeleton = isSyncing && (isForegroundSync || transactions.length === 0);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col antialiased selection:bg-emerald-500 selection:text-white pb-20 md:pb-6 transition-colors">
+    <div className="min-h-screen overflow-x-hidden bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col antialiased selection:bg-emerald-500 selection:text-white pb-mobile-nav transition-colors duration-200">
       <Navbar
         activeTab={activeTab}
         onChangeTab={setActiveTab}
@@ -373,10 +373,6 @@ function AppContent() {
         hasSheetsConfigured={Boolean(webAppUrl.trim())}
         onRefreshData={handleManualRefresh}
         isSyncing={isSyncing}
-        canUndo={undoAvailable}
-        canRedo={redoAvailable}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
       />
 
       {/* Sync Status Banner if connected */}
@@ -403,11 +399,13 @@ function AppContent() {
       )}
 
       {/* Main Content Area */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3.5 sm:px-6 py-5 sm:py-8">
         {showSkeleton ? (
-          <SkeletonLoader variant={activeTab} />
+          <div className="animate-tab-enter">
+            <SkeletonLoader variant={activeTab} />
+          </div>
         ) : (
-          <>
+          <div key={activeTab} className="animate-tab-enter">
             {activeTab === 'entry' && (
               <EntryFormTab
                 transactions={transactions}
@@ -428,7 +426,7 @@ function AppContent() {
             {activeTab === 'annual' && (
               <AnnualDashboardTab transactions={transactions} />
             )}
-          </>
+          </div>
         )}
       </main>
 

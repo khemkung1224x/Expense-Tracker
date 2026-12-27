@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, it, expect, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 
@@ -10,11 +10,11 @@ describe('App integration flow', () => {
     document.documentElement.classList.remove('dark');
   });
 
-  it('adds a transaction via EntryFormTab, shows it in recent transactions and Monthly Dashboard, and supports Undo/Redo', async () => {
+  it('adds a transaction via EntryFormTab, shows it in recent transactions and Monthly Dashboard, and supports Undo/Redo via keyboard shortcuts (with no Navbar Undo/Redo buttons)', async () => {
     const user = userEvent.setup();
     render(<App />);
 
-    // Verify key a11y labels on form inputs, selects, and Navbar buttons
+    // Verify key a11y labels on form inputs and selects
     const amountInput = screen.getByLabelText(/จำนวนเงิน/i);
     const titleInput = screen.getByLabelText(/ชื่อรายการ/i);
     const dateInput = screen.getByLabelText(/วันที่/i);
@@ -27,10 +27,9 @@ describe('App integration flow', () => {
     expect(categorySelect).toBeInTheDocument();
     expect(walletSelect).toBeInTheDocument();
 
-    const undoButton = screen.getByRole('button', { name: 'เลิกทำ' });
-    const redoButton = screen.getByRole('button', { name: 'ทำซ้ำ' });
-    expect(undoButton).toBeDisabled();
-    expect(redoButton).toBeDisabled();
+    // Navbar should NOT contain Undo/Redo buttons
+    expect(screen.queryByRole('button', { name: 'เลิกทำ' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ทำซ้ำ' })).not.toBeInTheDocument();
 
     // Fill out the EntryFormTab and submit a new expense
     await user.type(amountInput, '250');
@@ -58,22 +57,20 @@ describe('App integration flow', () => {
     expect(screen.getByText('แดชบอร์ดสรุปรายเดือน')).toBeInTheDocument();
     expect(screen.getByText('ข้าวผัดกุ้ง')).toBeInTheDocument();
 
-    // Switch back to Entry tab to verify Undo / Redo
+    // Switch back to Entry tab to verify Undo / Redo via Ctrl+Z / Ctrl+Y
     const entryTab = within(desktopNav).getByRole('tab', {
       name: 'บันทึกรายการ',
     });
     await user.click(entryTab);
 
-    expect(undoButton).toBeEnabled();
-    await user.click(undoButton);
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true });
 
-    // After Undo, transaction is removed and Redo becomes enabled
+    // After Ctrl+Z Undo, transaction is removed
     expect(screen.queryByText('ข้าวผัดกุ้ง')).not.toBeInTheDocument();
     expect(screen.getByText('รวม 0 รายการ')).toBeInTheDocument();
-    expect(redoButton).toBeEnabled();
 
-    // After Redo, transaction is restored
-    await user.click(redoButton);
+    // After Ctrl+Y Redo, transaction is restored
+    fireEvent.keyDown(window, { key: 'y', ctrlKey: true });
     expect(screen.getByText('ข้าวผัดกุ้ง')).toBeInTheDocument();
     expect(screen.getByText('รวม 1 รายการ')).toBeInTheDocument();
   });

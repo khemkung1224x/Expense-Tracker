@@ -96,7 +96,7 @@ export const DonutChart: React.FC<DonutChartProps> = React.memo(({
   const activeItem = hoveredIndex !== null ? chartData[hoveredIndex] : null;
 
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm hover:shadow-md transition-all duration-200">
       <div className="flex items-center justify-between mb-4">
         <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm flex items-center gap-2">
           <span
