@@ -3,15 +3,27 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useReducer, useRef } from 'react';
 import { Transaction } from './types';
 import {
   loadStoredTransactions,
   saveStoredTransactions,
   getStoredWebAppUrl,
   saveStoredWebAppUrl,
-  isEnvWebAppUrl,
 } from './data/mockData';
+import {
+  fetchTransactionsFromSheets as fetchSheetsWithRetry,
+  buildGetTransactionsUrl,
+} from './lib/fetchTransactionsFromSheets';
+import {
+  transactionsReducer,
+  createInitialTransactionsState,
+  canUndo,
+  canRedo,
+} from './lib/transactionsReducer';
+import { logger } from './lib/logger';
+import { ThemeProvider } from './lib/theme';
+import { I18nProvider, useI18n } from './lib/i18n';
 import { Navbar, TabType } from './components/Navbar';
 import { EntryFormTab } from './components/EntryFormTab';
 import { MonthlyDashboardTab } from './components/MonthlyDashboardTab';
@@ -19,25 +31,33 @@ import { AnnualDashboardTab } from './components/AnnualDashboardTab';
 import { GoogleSheetsModal } from './components/GoogleSheetsModal';
 import { Toast, ToastMessage } from './components/Toast';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { SkeletonLoader } from './components/SkeletonLoader';
 
-export default function App() {
+function AppContent() {
+  const { language, t } = useI18n();
+  const locale = language === 'th' ? 'th-TH' : 'en-US';
+
   // Navigation tab
   const [activeTab, setActiveTab] = useState<TabType>('entry');
 
-  // Transactions State: เริ่มต้นเป็น Array ว่างเปล่า หรือดึงเฉพาะข้อมูลจริงที่เคยบันทึก
-  const [transactions, setTransactions] = useState<Transaction[]>(() => {
-    return loadStoredTransactions();
-  });
+  // Transactions State managed via transactionsReducer (with validation guard, optimistic updates, undo/redo)
+  const [txState, dispatch] = useReducer(
+    transactionsReducer,
+    undefined,
+    () => createInitialTransactionsState(loadStoredTransactions())
+  );
+  const transactions = txState.present;
+  const undoAvailable = canUndo(txState);
+  const redoAvailable = canRedo(txState);
 
   // Google Apps Script Web App URL (prioritizes VITE_GOOGLE_APPS_SCRIPT_URL from Vercel)
-  const [webAppUrl, setWebAppUrl] = useState<string>(() => {
-    return getStoredWebAppUrl();
-  });
+  const [webAppUrl, setWebAppUrl] = useState<string>(() => getStoredWebAppUrl());
 
   // Sheets Modal & Loading states
   const [isSheetsModalOpen, setIsSheetsModalOpen] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [isForegroundSync, setIsForegroundSync] = useState<boolean>(false);
   const [hasInitialSynced, setHasInitialSynced] = useState<boolean>(false);
 
   // Toasts
@@ -49,7 +69,7 @@ export default function App() {
   }, []);
 
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
   // Track pending background re-sync timer to prevent race conditions on rapid edits
@@ -63,13 +83,16 @@ export default function App() {
     };
   }, []);
 
-  // Ensure clean light theme and purge legacy mock storage keys
+  // Initialize optional Sentry telemetry & purge legacy mock storage keys (preserve theme & language)
   useEffect(() => {
-    if (typeof document !== 'undefined') {
-      document.documentElement.classList.remove('dark');
-      localStorage.removeItem('THEME_MODE');
-      localStorage.removeItem('EXPENSE_TRACKER_TRANSACTIONS_V1');
-      localStorage.removeItem('STANDALONE_EXPENSE_DATA');
+    logger.initSentry();
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('EXPENSE_TRACKER_TRANSACTIONS_V1');
+        localStorage.removeItem('STANDALONE_EXPENSE_DATA');
+      }
+    } catch {
+      // Ignore storage access errors
     }
   }, []);
 
@@ -78,67 +101,113 @@ export default function App() {
     saveStoredTransactions(transactions);
   }, [transactions]);
 
+  // Undo / Redo handlers
+  const handleUndo = useCallback(() => {
+    if (!undoAvailable) return;
+    dispatch({ type: 'UNDO' });
+    addToast('info', t('toasts.undone'));
+  }, [undoAvailable, addToast, t]);
+
+  const handleRedo = useCallback(() => {
+    if (!redoAvailable) return;
+    dispatch({ type: 'REDO' });
+    addToast('info', t('toasts.redone'));
+  }, [redoAvailable, addToast, t]);
+
+  // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (isEditable) return;
+
+      const isMod = e.ctrlKey || e.metaKey;
+      if (!isMod) return;
+
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (undoAvailable) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (
+        e.key.toLowerCase() === 'y' ||
+        (e.key.toLowerCase() === 'z' && e.shiftKey)
+      ) {
+        if (redoAvailable) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [undoAvailable, redoAvailable, handleUndo, handleRedo]);
+
   /**
    * Core function to fetch transactions from Google Sheets (Single Source of Truth)
+   * Uses retry + timeout + res.ok check from src/lib/fetchTransactionsFromSheets.ts
    */
-  const fetchTransactionsFromSheets = useCallback(
-    async (targetUrl: string, showNotification = false): Promise<boolean> => {
+  const syncTransactionsFromSheets = useCallback(
+    async (
+      targetUrl: string,
+      showNotification = false,
+      foreground = false
+    ): Promise<boolean> => {
       const url = targetUrl.trim();
       if (!url) return false;
 
       setIsSyncing(true);
+      if (foreground) setIsForegroundSync(true);
+
       try {
-        const getUrl = url.includes('?')
-          ? `${url}&action=getTransactions`
-          : `${url}?action=getTransactions`;
+        const getUrl = buildGetTransactionsUrl(url);
+        const result = await fetchSheetsWithRetry(getUrl);
 
-        const res = await fetch(getUrl, {
-          method: 'GET',
-          headers: {
-            'Accept': 'application/json',
-          },
-        });
+        if (result.success && Array.isArray(result.data)) {
+          dispatch({ type: 'SET_TRANSACTIONS', payload: result.data });
+          saveStoredTransactions(result.data);
+          logger.info('Synced transactions from Google Sheets', {
+            count: result.data.length,
+            responseTimeMs: result.responseTimeMs,
+          });
 
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}: ไม่สามารถเชื่อมต่อกับ Sheets ได้`);
-        }
-
-        const data = await res.json();
-        if (data.success && Array.isArray(data.transactions)) {
-          // Always sync local state with live sheet records (including when sheet is empty)
-          setTransactions(data.transactions);
-          saveStoredTransactions(data.transactions);
-          if (data.transactions.length > 0) {
-            if (showNotification) {
+          if (showNotification) {
+            if (result.data.length > 0) {
               addToast(
                 'success',
-                `ซิงก์สำเร็จ! พบ ${data.transactions.length} รายการจาก Google Sheets`
+                t('toasts.syncSuccess', { count: result.data.length })
               );
-            }
-          } else {
-            // Sheet is valid but empty
-            if (showNotification) {
-              addToast('info', 'เชื่อมต่อชีตสำเร็จ แต่ยังไม่มีข้อมูลรายการ');
+            } else {
+              addToast('info', t('toasts.syncEmpty'));
             }
           }
           return true;
-        } else {
-          throw new Error(data.message || 'โครงสร้างข้อมูลตอบกลับไม่ถูกต้อง');
         }
-      } catch (err: any) {
-        console.warn('Google Sheets sync error:', err);
+
+        const errMessage = result.error || 'Unknown sync error';
+        logger.warn('Google Sheets sync failed', { error: errMessage });
         if (showNotification) {
-          addToast(
-            'error',
-            `ซิงก์ไม่สำเร็จ: ${err.message || 'โปรดตรวจสอบสิทธิ์ Web App เป็น Anyone'}`
-          );
+          addToast('error', t('toasts.syncError', { message: errMessage }));
+        }
+        return false;
+      } catch (err: unknown) {
+        logger.captureException(err, { action: 'syncTransactionsFromSheets' });
+        const errMessage = err instanceof Error ? err.message : String(err);
+        if (showNotification) {
+          addToast('error', t('toasts.syncError', { message: errMessage }));
         }
         return false;
       } finally {
         setIsSyncing(false);
+        setIsForegroundSync(false);
       }
     },
-    [addToast]
+    [addToast, t]
   );
 
   const scheduleResync = useCallback(
@@ -148,225 +217,270 @@ export default function App() {
       }
       resyncTimerRef.current = setTimeout(() => {
         resyncTimerRef.current = null;
-        fetchTransactionsFromSheets(targetUrl, false);
+        void syncTransactionsFromSheets(targetUrl, false, false);
       }, 2000);
     },
-    [fetchTransactionsFromSheets]
+    [syncTransactionsFromSheets]
   );
 
   /**
    * 1. Auto-fetch on initial load / mount
-   * Guarantees that mobile and desktop immediately see the latest synced data from Google Sheets!
    */
   useEffect(() => {
     if (webAppUrl.trim() && !hasInitialSynced) {
       setHasInitialSynced(true);
-      fetchTransactionsFromSheets(webAppUrl, false).then((success) => {
+      void syncTransactionsFromSheets(webAppUrl, false, true).then((success) => {
         if (success) {
-          addToast('info', 'อัปเดตข้อมูลล่าสุดจาก Google Sheets เรียบร้อย');
+          addToast('info', t('toasts.autoSynced'));
         }
       });
     }
-  }, [webAppUrl, hasInitialSynced, fetchTransactionsFromSheets, addToast]);
+  }, [webAppUrl, hasInitialSynced, syncTransactionsFromSheets, addToast, t]);
 
   /**
-   * 2. Handle Add Transaction
-   * Sends POST to Google Sheets, then triggers a fresh fetch so all data remains identical!
+   * 2. Handle Add Transaction (Optimistic Add + Confirm/Rollback)
    */
-  const handleAddTransaction = async (newTxData: Omit<Transaction, 'id'>) => {
-    setIsSaving(true);
-    const newId = 'tx-' + Date.now();
-    const newTx: Transaction = {
-      ...newTxData,
-      id: newId,
-      createdAt: new Date().toISOString(),
-    };
+  const handleAddTransaction = useCallback(
+    async (newTxData: Omit<Transaction, 'id'>) => {
+      setIsSaving(true);
+      const newId = 'tx-' + Date.now();
+      const newTx: Transaction = {
+        ...newTxData,
+        id: newId,
+        createdAt: new Date().toISOString(),
+      };
 
-    // Optimistically update UI immediately
-    setTransactions((prev) => [newTx, ...prev]);
+      // Optimistically update UI immediately
+      dispatch({ type: 'OPTIMISTIC_ADD', payload: newTx });
 
-    if (webAppUrl.trim()) {
-      try {
-        await fetch(webAppUrl, {
-          method: 'POST',
-          mode: 'no-cors', // standard Google Apps Script Web App redirect pattern
-          headers: {
-            'Content-Type': 'text/plain;charset=utf-8',
-          },
-          body: JSON.stringify(newTx),
-        });
+      if (webAppUrl.trim()) {
+        try {
+          await fetch(webAppUrl, {
+            method: 'POST',
+            mode: 'no-cors', // standard Google Apps Script Web App redirect pattern
+            headers: {
+              'Content-Type': 'text/plain;charset=utf-8',
+            },
+            body: JSON.stringify(newTx),
+          });
 
+          dispatch({ type: 'CONFIRM_ADD', payload: { id: newId } });
+          addToast('success', t('toasts.savedSynced', { title: newTx.title }));
+          scheduleResync(webAppUrl);
+        } catch (err: unknown) {
+          dispatch({ type: 'ROLLBACK_ADD', payload: { id: newId } });
+          logger.captureException(err, { action: 'addTransaction', id: newId });
+          const errMessage = err instanceof Error ? err.message : String(err);
+          addToast('error', t('toasts.savedOffline', { message: errMessage }));
+        }
+      } else {
+        dispatch({ type: 'CONFIRM_ADD', payload: { id: newId } });
         addToast(
           'success',
-          `บันทึก "${newTx.title}" สำเร็จ (ซิงก์ลง Google Sheets แล้ว)`
-        );
-
-        // Re-sync with Sheets in background to ensure 100% data consistency
-        scheduleResync(webAppUrl);
-      } catch (err: any) {
-        console.warn('Google Sheets POST error:', err);
-        addToast(
-          'info',
-          `บันทึกในเครื่องแล้ว (กำลังรอส่งลงชีต: ${err.message || 'โปรดตรวจ Web App URL'})`
+          t('toasts.savedLocal', {
+            title: newTx.title,
+            amount: newTx.amount.toLocaleString(locale),
+          })
         );
       }
-    } else {
-      addToast(
-        'success',
-        `บันทึก "${newTx.title}" ฿${newTx.amount.toLocaleString('th-TH')} เรียบร้อยแล้ว`
-      );
-    }
 
-    setIsSaving(false);
-  };
+      setIsSaving(false);
+    },
+    [webAppUrl, addToast, scheduleResync, t, locale]
+  );
 
   /**
-   * 3. Handle Delete Transaction
-   * Removes from state and sends deletion command to Google Sheets
+   * 3. Handle Delete Transaction (Optimistic Delete + Confirm/Rollback)
    */
-  const handleDeleteTransaction = async (id: string) => {
-    const target = transactions.find((t) => t.id === id);
-    setTransactions((prev) => prev.filter((t) => t.id !== id));
-    addToast('info', `ลบรายการ "${target?.title || ''}" เรียบร้อยแล้ว`);
+  const handleDeleteTransaction = useCallback(
+    async (id: string) => {
+      const target = transactions.find((tx) => tx.id === id);
+      dispatch({ type: 'OPTIMISTIC_DELETE', payload: { id } });
+      addToast('info', t('toasts.deleted', { title: target?.title || '' }));
 
-    if (webAppUrl.trim()) {
-      try {
-        await fetch(webAppUrl, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: {
-            'Content-Type': 'text/plain;charset=utf-8',
-          },
-          body: JSON.stringify({ action: 'delete', id }),
-        });
-        // Background re-sync
-        scheduleResync(webAppUrl);
-      } catch (e) {
-        console.warn('Failed to delete on Google Sheets:', e);
+      if (webAppUrl.trim()) {
+        try {
+          await fetch(webAppUrl, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: {
+              'Content-Type': 'text/plain;charset=utf-8',
+            },
+            body: JSON.stringify({ action: 'delete', id }),
+          });
+          dispatch({ type: 'CONFIRM_DELETE', payload: { id } });
+          scheduleResync(webAppUrl);
+        } catch (err: unknown) {
+          dispatch({ type: 'ROLLBACK_DELETE', payload: { id } });
+          logger.captureException(err, { action: 'deleteTransaction', id });
+          const errMessage = err instanceof Error ? err.message : String(err);
+          addToast('error', t('toasts.syncError', { message: errMessage }));
+        }
+      } else {
+        dispatch({ type: 'CONFIRM_DELETE', payload: { id } });
       }
-    }
-  };
+    },
+    [transactions, webAppUrl, addToast, scheduleResync, t]
+  );
 
   /**
    * 4. Handle Save Web App URL
    */
-  const handleSaveWebAppUrl = (url: string) => {
-    setWebAppUrl(url);
-    saveStoredWebAppUrl(url);
-    addToast('success', 'บันทึกการตั้งค่า Web App URL เรียบร้อยแล้ว');
-    // Fetch immediately with new URL
-    if (url.trim()) {
-      fetchTransactionsFromSheets(url, true);
-    }
-  };
+  const handleSaveWebAppUrl = useCallback(
+    (url: string) => {
+      setWebAppUrl(url);
+      saveStoredWebAppUrl(url);
+      addToast('success', t('toasts.urlSaved'));
+      if (url.trim()) {
+        void syncTransactionsFromSheets(url, true, true);
+      }
+    },
+    [addToast, syncTransactionsFromSheets, t]
+  );
 
   /**
    * 5. Manual Sync / Refresh
    */
-  const handleManualRefresh = async () => {
+  const handleManualRefresh = useCallback(async () => {
     if (!webAppUrl.trim()) {
-      addToast('error', 'กรุณาระบุ Web App URL หรือตั้งค่า VITE_GOOGLE_APPS_SCRIPT_URL ก่อนซิงก์');
+      addToast('error', t('toasts.urlRequired'));
       setIsSheetsModalOpen(true);
       return;
     }
-    await fetchTransactionsFromSheets(webAppUrl, true);
-  };
+    await syncTransactionsFromSheets(webAppUrl, true, true);
+  }, [webAppUrl, addToast, syncTransactionsFromSheets, t]);
+
+  const handleOpenSheetsModal = useCallback(() => {
+    setIsSheetsModalOpen(true);
+  }, []);
+
+  const handleCloseSheetsModal = useCallback(() => {
+    setIsSheetsModalOpen(false);
+  }, []);
+
+  const handleSyncFromModal = useCallback(async () => {
+    await syncTransactionsFromSheets(webAppUrl, true, true);
+  }, [syncTransactionsFromSheets, webAppUrl]);
+
+  const showSkeleton = isSyncing && (isForegroundSync || transactions.length === 0);
 
   return (
-    <ErrorBoundary>
-      <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col antialiased selection:bg-emerald-500 selection:text-white pb-20 md:pb-6">
-        <Navbar
-          activeTab={activeTab}
-          onChangeTab={setActiveTab}
-          onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
-          hasSheetsConfigured={Boolean(webAppUrl.trim())}
-          onRefreshData={handleManualRefresh}
-          isSyncing={isSyncing}
-        />
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col antialiased selection:bg-emerald-500 selection:text-white pb-20 md:pb-6 transition-colors">
+      <Navbar
+        activeTab={activeTab}
+        onChangeTab={setActiveTab}
+        onOpenSheetsModal={handleOpenSheetsModal}
+        hasSheetsConfigured={Boolean(webAppUrl.trim())}
+        onRefreshData={handleManualRefresh}
+        isSyncing={isSyncing}
+        canUndo={undoAvailable}
+        canRedo={redoAvailable}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+      />
 
-        {/* Sync Status Banner if connected */}
-        {webAppUrl.trim() && (
-          <div className="bg-emerald-50 border-b border-emerald-100 px-4 py-1.5 text-xs text-emerald-800 flex items-center justify-between">
-            <div className="max-w-6xl mx-auto w-full flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                <span>เชื่อมต่อ Google Sheets แล้ว (Single Source of Truth)</span>
-              </span>
-              <button
-                onClick={handleManualRefresh}
-                disabled={isSyncing}
-                className="text-emerald-700 hover:text-emerald-900 font-medium underline cursor-pointer disabled:opacity-50"
-              >
-                {isSyncing ? 'กำลังดึงข้อมูล...' : 'ซิงก์ด่วน'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Main Content Area */}
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
-          {activeTab === 'entry' && (
-            <EntryFormTab
-              transactions={transactions}
-              onAddTransaction={handleAddTransaction}
-              onDeleteTransaction={handleDeleteTransaction}
-              isSaving={isSaving}
-              onOpenSheetsModal={() => setIsSheetsModalOpen(true)}
-            />
-          )}
-
-          {activeTab === 'monthly' && (
-            <MonthlyDashboardTab
-              transactions={transactions}
-              onDeleteTransaction={handleDeleteTransaction}
-            />
-          )}
-
-          {activeTab === 'annual' && (
-            <AnnualDashboardTab transactions={transactions} />
-          )}
-        </main>
-
-        {/* Toast Notification Container */}
-        <Toast toasts={toasts} onDismiss={dismissToast} />
-
-        {/* Google Sheets Setup Modal */}
-        <GoogleSheetsModal
-          isOpen={isSheetsModalOpen}
-          onClose={() => setIsSheetsModalOpen(false)}
-          webAppUrl={webAppUrl}
-          onSaveWebAppUrl={handleSaveWebAppUrl}
-          onSyncWithSheets={async () => {
-            await fetchTransactionsFromSheets(webAppUrl, true);
-          }}
-          isSyncing={isSyncing}
-        />
-
-        {/* Minimal Footer */}
-        <footer className="hidden md:block py-6 border-t border-slate-200/60 text-center text-xs text-slate-400">
-          <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
-            <span>
-              Expense Tracker • ระบบบันทึกรายรับ-รายจ่าย Google Sheets (Single Source of Truth)
+      {/* Sync Status Banner if connected */}
+      {webAppUrl.trim() && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border-b border-emerald-100 dark:border-emerald-900/60 px-4 py-1.5 text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
+          <div className="max-w-6xl mx-auto w-full flex items-center justify-between">
+            <span className="flex items-center gap-1.5">
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"
+                aria-hidden="true"
+              />
+              <span>{t('banner.connected')}</span>
             </span>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => setIsSheetsModalOpen(true)}
-                className="hover:text-slate-800 underline cursor-pointer"
-              >
-                ตั้งค่า Google Sheets / Vercel
-              </button>
-              <span>•</span>
-              <button
-                onClick={handleManualRefresh}
-                disabled={isSyncing}
-                className="hover:text-slate-800 underline cursor-pointer disabled:opacity-50"
-              >
-                {isSyncing ? 'กำลังซิงค์...' : 'รีเฟรชข้อมูล'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isSyncing}
+              className="text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-emerald-100 font-medium underline cursor-pointer disabled:opacity-50 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
+              {isSyncing ? t('banner.fetching') : t('banner.quickSync')}
+            </button>
           </div>
-        </footer>
-      </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+        {showSkeleton ? (
+          <SkeletonLoader variant={activeTab} />
+        ) : (
+          <>
+            {activeTab === 'entry' && (
+              <EntryFormTab
+                transactions={transactions}
+                onAddTransaction={handleAddTransaction}
+                onDeleteTransaction={handleDeleteTransaction}
+                isSaving={isSaving}
+                onOpenSheetsModal={handleOpenSheetsModal}
+              />
+            )}
+
+            {activeTab === 'monthly' && (
+              <MonthlyDashboardTab
+                transactions={transactions}
+                onDeleteTransaction={handleDeleteTransaction}
+              />
+            )}
+
+            {activeTab === 'annual' && (
+              <AnnualDashboardTab transactions={transactions} />
+            )}
+          </>
+        )}
+      </main>
+
+      {/* Toast Notification Container */}
+      <Toast toasts={toasts} onDismiss={dismissToast} />
+
+      {/* Google Sheets Setup Modal */}
+      <GoogleSheetsModal
+        isOpen={isSheetsModalOpen}
+        onClose={handleCloseSheetsModal}
+        webAppUrl={webAppUrl}
+        onSaveWebAppUrl={handleSaveWebAppUrl}
+        onSyncWithSheets={handleSyncFromModal}
+        isSyncing={isSyncing}
+      />
+
+      {/* Minimal Footer */}
+      <footer className="hidden md:block py-6 border-t border-slate-200/60 dark:border-slate-800/80 text-center text-xs text-slate-400 dark:text-slate-500">
+        <div className="max-w-6xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
+          <span>{t('banner.footerDesc')}</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleOpenSheetsModal}
+              className="hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
+              {t('banner.footerSettings')}
+            </button>
+            <span aria-hidden="true">•</span>
+            <button
+              type="button"
+              onClick={handleManualRefresh}
+              disabled={isSyncing}
+              className="hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer disabled:opacity-50 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            >
+              {isSyncing ? t('common.syncing') : t('banner.footerRefresh')}
+            </button>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ThemeProvider>
+        <I18nProvider>
+          <AppContent />
+        </I18nProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

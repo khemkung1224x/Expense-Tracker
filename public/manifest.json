@@ -1,0 +1,27 @@
+{
+  "name": "Expense Tracker - บันทึกรายรับ-รายจ่าย",
+  "short_name": "Expense Tracker",
+  "description": "เว็บแอปพลิเคชันบันทึกรายรับ-รายจ่ายส่วนบุคคล เชื่อมต่อและสรุปผลบน Google Sheets ทั้งรายเดือนและรายปี",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#0F172A",
+  "background_color": "#F8FAFC",
+  "lang": "th",
+  "categories": ["finance", "productivity"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

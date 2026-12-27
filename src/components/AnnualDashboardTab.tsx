@@ -1,12 +1,9 @@
 import React, { useState, useMemo } from 'react';
-import {
-  Transaction,
-  WalletType,
-  WALLET_CONFIG,
-} from '../types';
+import { Transaction, WalletType } from '../types';
 import { calculateAnnualSummary } from '../data/mockData';
 import { ComparisonBarChart } from './ComparisonBarChart';
 import { DonutChart } from './DonutChart';
+import { useI18n } from '../lib/i18n';
 import {
   CalendarDays,
   TrendingUp,
@@ -22,9 +19,15 @@ interface AnnualDashboardTabProps {
   transactions: Transaction[];
 }
 
-export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900';
+
+export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = React.memo(({
   transactions,
 }) => {
+  const { language, t } = useI18n();
+  const locale = language === 'th' ? 'th-TH' : 'en-US';
+
   const currentYear = new Date().getFullYear();
   const [selectedYear, setSelectedYear] = useState<number>(currentYear);
   const [walletFilter, setWalletFilter] = useState<'all' | WalletType>('all');
@@ -95,41 +98,53 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
 
   const filterLabel =
     walletFilter === 'all'
-      ? 'ภาพรวมทั้งหมด (ทุกกระเป๋า)'
-      : WALLET_CONFIG[walletFilter].label;
+      ? t('annual.allWalletsLong')
+      : t(`wallets.${walletFilter}`);
+
+  const yearDisplay =
+    language === 'th'
+      ? `พ.ศ. ${selectedYear + 543} (${selectedYear})`
+      : `${selectedYear}`;
+
+  const yearShortDisplay =
+    language === 'th' ? `พ.ศ. ${selectedYear + 543}` : `${selectedYear}`;
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
       {/* Top Controller Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
-            <CalendarDays className="w-4 h-4 text-slate-700" />
+          <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
+            <CalendarDays className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-              <span>แดชบอร์ดสรุปรายปี</span>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
-                พ.ศ. {selectedYear + 543} ({selectedYear})
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+              <span>{t('annual.title')}</span>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold border border-slate-200 dark:border-slate-700">
+                {yearDisplay}
               </span>
             </h2>
-            <p className="text-xs text-slate-500">
-              วิเคราะห์รายรับ-รายจ่ายสะสมตลอด 12 เดือน และแยกตามกระเป๋าตัง
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t('annual.subtitle')}
             </p>
           </div>
         </div>
 
         {/* Year Selector */}
         <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-400">เลือกปี:</span>
+          <label htmlFor="annual-year-select" className="text-xs text-slate-400 dark:text-slate-500">
+            {t('annual.selectYear')}
+          </label>
           <select
+            id="annual-year-select"
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 cursor-pointer focus:outline-none focus:border-slate-400"
+            aria-label={t('annual.selectYear')}
+            className={`px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >
             {availableYears.map((yr) => (
               <option key={yr} value={yr}>
-                พ.ศ. {yr + 543} ({yr})
+                {language === 'th' ? `พ.ศ. ${yr + 543} (${yr})` : `${yr}`}
               </option>
             ))}
           </select>
@@ -137,147 +152,163 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
       </div>
 
       {/* Wallet Filter Buttons / Pills */}
-      <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1.5 rounded-xl border border-slate-200/60">
-        <span className="text-xs text-slate-500 font-semibold px-2 flex items-center gap-1.5">
-          <Filter className="w-3.5 h-3.5 text-slate-400" />
-          มุมมอง:
+      <div
+        role="group"
+        aria-label={t('annual.viewLabel')}
+        className="flex flex-wrap items-center gap-1.5 bg-slate-100 dark:bg-slate-800/80 p-1.5 rounded-xl border border-slate-200/60 dark:border-slate-700/60"
+      >
+        <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold px-2 flex items-center gap-1.5">
+          <Filter className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+          {t('annual.viewLabel')}
         </span>
 
         {/* All View */}
         <button
+          type="button"
+          aria-pressed={walletFilter === 'all'}
           onClick={() => setWalletFilter('all')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'all'
-              ? 'bg-white text-slate-900 shadow-sm border border-slate-200/60'
-              : 'text-slate-600 hover:text-slate-900'
+              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm border border-slate-200/60 dark:border-slate-700'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
         >
-          ภาพรวมทั้งหมด (Total)
+          {t('annual.allWallets')}
         </button>
 
         {/* SCB */}
         <button
+          type="button"
+          aria-pressed={walletFilter === 'SCB'}
           onClick={() => setWalletFilter('SCB')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'SCB'
-              ? 'bg-purple-100 text-purple-900 border border-purple-200 shadow-sm'
-              : 'text-purple-700 hover:bg-purple-50'
+              ? 'bg-purple-100 dark:bg-purple-950/70 text-purple-900 dark:text-purple-200 border border-purple-200 dark:border-purple-700 shadow-sm'
+              : 'text-purple-700 dark:text-purple-300 hover:bg-purple-50 dark:hover:bg-purple-950/40'
           }`}
         >
-          <span>🟣</span>
+          <span aria-hidden="true">🟣</span>
           <span>SCB</span>
         </button>
 
         {/* K+ */}
         <button
+          type="button"
+          aria-pressed={walletFilter === 'K+'}
           onClick={() => setWalletFilter('K+')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'K+'
-              ? 'bg-emerald-100 text-emerald-900 border border-emerald-200 shadow-sm'
-              : 'text-emerald-700 hover:bg-emerald-50'
+              ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700 shadow-sm'
+              : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
           }`}
         >
-          <span>🟢</span>
+          <span aria-hidden="true">🟢</span>
           <span>K+</span>
         </button>
 
         {/* BAAC */}
         <button
+          type="button"
+          aria-pressed={walletFilter === 'BAAC'}
           onClick={() => setWalletFilter('BAAC')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'BAAC'
-              ? 'bg-sky-100 text-sky-900 border border-sky-200 shadow-sm'
-              : 'text-sky-700 hover:bg-sky-50'
+              ? 'bg-sky-100 dark:bg-sky-950/70 text-sky-900 dark:text-sky-200 border border-sky-200 dark:border-sky-700 shadow-sm'
+              : 'text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40'
           }`}
         >
-          <span>🔵</span>
+          <span aria-hidden="true">🔵</span>
           <span>BAAC</span>
         </button>
 
         {/* Cash */}
         <button
+          type="button"
+          aria-pressed={walletFilter === 'เงินสด'}
           onClick={() => setWalletFilter('เงินสด')}
-          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${
+          className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer ${FOCUS_RING} ${
             walletFilter === 'เงินสด'
-              ? 'bg-amber-100 text-amber-900 border border-amber-200 shadow-sm'
-              : 'text-amber-800 hover:bg-amber-50'
+              ? 'bg-amber-100 dark:bg-amber-950/70 text-amber-900 dark:text-amber-200 border border-amber-200 dark:border-amber-700 shadow-sm'
+              : 'text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40'
           }`}
         >
-          <span>🟡</span>
-          <span>เงินสด</span>
+          <span aria-hidden="true">🟡</span>
+          <span>{language === 'th' ? 'เงินสด' : 'Cash'}</span>
         </button>
       </div>
 
       {/* 4 Annual Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {/* Total Income */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              รายรับทั้งปี
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('annual.totalIncome')}
             </span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500" aria-hidden="true" />
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-emerald-600">
-            ฿{totalIncome.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+          <div className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            ฿{totalIncome.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-            <TrendingUp className="w-3 h-3 text-emerald-500" />
-            <span>ตลอด 12 เดือน</span>
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
+            <TrendingUp className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+            <span>{t('annual.across12Months')}</span>
           </div>
         </div>
 
         {/* Total Expense */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              รายจ่ายทั้งปี
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('annual.totalExpense')}
             </span>
-            <span className="w-2 h-2 rounded-full bg-rose-500" />
+            <span className="w-2 h-2 rounded-full bg-rose-500" aria-hidden="true" />
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-rose-600">
-            ฿{totalExpense.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+          <div className="text-xl sm:text-2xl font-bold text-rose-600 dark:text-rose-400">
+            ฿{totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-1">
-            <TrendingDown className="w-3 h-3 text-rose-500" />
-            <span>ตลอด 12 เดือน</span>
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 flex items-center gap-1">
+            <TrendingDown className="w-3 h-3 text-rose-500" aria-hidden="true" />
+            <span>{t('annual.across12Months')}</span>
           </div>
         </div>
 
         {/* Accumulated Net Balance */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              คงเหลือสะสม
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('annual.netBalance')}
             </span>
-            <Wallet className="w-3.5 h-3.5 text-slate-600" />
+            <Wallet className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
           </div>
           <div
             className={`text-xl sm:text-2xl font-bold ${
-              netBalance >= 0 ? 'text-slate-900' : 'text-rose-600'
+              netBalance >= 0
+                ? 'text-slate-900 dark:text-slate-100'
+                : 'text-rose-600 dark:text-rose-400'
             }`}
           >
             {netBalance >= 0 ? '+' : ''}฿
-            {netBalance.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+            {netBalance.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            {netBalance >= 0 ? 'เงินออมคงเหลือสุทธิ' : 'ใช้จ่ายเกินรายรับสะสม'}
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+            {netBalance >= 0 ? t('annual.netSavingsHint') : t('annual.overspentHint')}
           </div>
         </div>
 
         {/* Savings Rate */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              อัตราการออม
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('annual.savingsRate')}
             </span>
-            <Percent className="w-3.5 h-3.5 text-slate-600" />
+            <Percent className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" aria-hidden="true" />
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-slate-800">
+          <div className="text-xl sm:text-2xl font-bold text-slate-800 dark:text-slate-100">
             {savingsRate.toFixed(1)}%
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">
-            สัดส่วนเงินเก็บเทียบรายได้
+          <div className="text-[11px] text-slate-400 dark:text-slate-500 mt-1">
+            {t('annual.savingsRateHint')}
           </div>
         </div>
       </div>
@@ -292,42 +323,39 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
       <div className="space-y-4">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <DonutChart
-            title="สัดส่วนรายจ่ายรายปีแยกตามกลุ่ม"
+            title={t('annual.expenseByCategory')}
             data={displayedExpenseByCategory}
             type="expense"
-            emptyMessage={`ไม่มีรายจ่ายในปี พ.ศ. ${selectedYear + 543}`}
+            emptyMessage={t('annual.emptyYearExpense', { year: yearShortDisplay })}
           />
 
           <DonutChart
-            title="สัดส่วนรายรับรายปีแยกตามกลุ่ม"
+            title={t('annual.incomeByCategory')}
             data={displayedIncomeByCategory}
             type="income"
-            emptyMessage={`ไม่มีรายรับในปี พ.ศ. ${selectedYear + 543}`}
+            emptyMessage={t('annual.emptyYearIncome', { year: yearShortDisplay })}
           />
         </div>
 
         {/* Detailed Annual Expense by Category Ranking */}
         {sortedExpenseCategories.length > 0 && (
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4 pb-3 border-b border-slate-100">
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm transition-colors">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
               <div>
-                <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-                  <PieChart className="w-4 h-4 text-rose-500" />
-                  สรุปรายจ่ายรายปีแยกตามหมวดหมู่ (พ.ศ. {selectedYear + 543})
+                <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
+                  <PieChart className="w-4 h-4 text-rose-500" aria-hidden="true" />
+                  {t('annual.categoryRankingTitle', { year: yearShortDisplay })}
                 </h3>
-                <p className="text-xs text-slate-400">
-                  มุมมอง:{' '}
-                  <span className="font-semibold text-slate-700">
+                <p className="text-xs text-slate-400 dark:text-slate-500">
+                  {t('annual.viewLabel')}{' '}
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
                     {filterLabel}
                   </span>{' '}
-                  • เรียงจากมากไปน้อย ({sortedExpenseCategories.length} หมวดหมู่)
+                  • ({sortedExpenseCategories.length})
                 </p>
               </div>
-              <div className="text-sm font-bold text-rose-600">
-                รวม ฿
-                {totalExpense.toLocaleString('th-TH', {
-                  minimumFractionDigits: 2,
-                })}
+              <div className="text-sm font-bold text-rose-600 dark:text-rose-400">
+                ฿{totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
               </div>
             </div>
 
@@ -341,33 +369,33 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
                   <div key={category} className="space-y-1">
                     <div className="flex items-center justify-between gap-2 text-xs sm:text-sm">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-5 h-5 rounded-md bg-rose-50 text-rose-600 font-bold text-[11px] flex items-center justify-center flex-shrink-0">
+                        <span className="w-5 h-5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-bold text-[11px] flex items-center justify-center flex-shrink-0">
                           {idx + 1}
                         </span>
-                        <span className="font-semibold text-slate-800 truncate">
+                        <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">
                           {category}
                         </span>
                       </div>
                       <div className="flex items-center gap-3 flex-shrink-0 text-right">
-                        <span className="text-[11px] text-slate-400 hidden sm:inline">
-                          เฉลี่ย ฿
-                          {monthlyAvg.toLocaleString('th-TH', {
-                            maximumFractionDigits: 0,
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500 hidden sm:inline">
+                          {t('annual.monthlyAvg', {
+                            amount: monthlyAvg.toLocaleString(locale, {
+                              maximumFractionDigits: 0,
+                            }),
                           })}
-                          /เดือน
                         </span>
-                        <span className="text-xs text-slate-500 font-medium w-12 text-right">
+                        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium w-12 text-right">
                           {percent.toFixed(1)}%
                         </span>
-                        <span className="font-bold text-rose-600 min-w-[90px] text-right">
+                        <span className="font-bold text-rose-600 dark:text-rose-400 min-w-[90px] text-right">
                           ฿
-                          {amount.toLocaleString('th-TH', {
+                          {amount.toLocaleString(locale, {
                             minimumFractionDigits: 2,
                           })}
                         </span>
                       </div>
                     </div>
-                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div className="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                       <div
                         className="h-full bg-rose-500 rounded-full transition-all duration-300"
                         style={{ width: `${Math.min(percent, 100)}%` }}
@@ -382,15 +410,18 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
       </div>
 
       {/* 12-Month Detailed Data Table */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm overflow-hidden">
-        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm overflow-hidden transition-colors">
+        <div className="flex items-center justify-between mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-              <TableIcon className="w-4 h-4 text-slate-600" />
-              ตารางสรุปข้อมูล 12 เดือน ({selectedYear})
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
+              <TableIcon className="w-4 h-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
+              {t('annual.tableTitle', { year: selectedYear })}
             </h3>
-            <p className="text-xs text-slate-400">
-              มุมมอง: <span className="font-semibold text-slate-700">{filterLabel}</span>
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              {t('annual.viewLabel')}{' '}
+              <span className="font-semibold text-slate-700 dark:text-slate-300">
+                {filterLabel}
+              </span>
             </p>
           </div>
         </div>
@@ -398,54 +429,60 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
         <div className="overflow-x-auto -mx-5 sm:mx-0">
           <table className="w-full text-left text-xs sm:text-sm">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                <th className="py-2.5 px-4 font-semibold">เดือน</th>
-                <th className="py-2.5 px-4 font-semibold text-right text-emerald-700">
-                  รายรับ
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300">
+                <th className="py-2.5 px-4 font-semibold">{t('annual.colMonth')}</th>
+                <th className="py-2.5 px-4 font-semibold text-right text-emerald-700 dark:text-emerald-400">
+                  {t('annual.colIncome')}
                 </th>
-                <th className="py-2.5 px-4 font-semibold text-right text-rose-700">
-                  รายจ่าย
+                <th className="py-2.5 px-4 font-semibold text-right text-rose-700 dark:text-rose-400">
+                  {t('annual.colExpense')}
                 </th>
-                <th className="py-2.5 px-4 font-semibold text-right text-slate-900">
-                  คงเหลือ
+                <th className="py-2.5 px-4 font-semibold text-right text-slate-900 dark:text-slate-100">
+                  {t('annual.colBalance')}
                 </th>
-                <th className="py-2.5 px-4 font-semibold text-center">สถานะ</th>
+                <th className="py-2.5 px-4 font-semibold text-center">
+                  {t('annual.colStatus')}
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {displayedMonths.map((m) => {
                 const isPositive = m.net >= 0;
                 return (
                   <tr
                     key={m.month}
-                    className="hover:bg-slate-50/70 transition-colors"
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
                   >
-                    <td className="py-2.5 px-4 font-medium text-slate-800">
-                      {m.monthNameTh}
+                    <td className="py-2.5 px-4 font-medium text-slate-800 dark:text-slate-200">
+                      {t(`months.${m.month}`)}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-medium text-emerald-600">
-                      ฿{m.income.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                    <td className="py-2.5 px-4 text-right font-medium text-emerald-600 dark:text-emerald-400">
+                      ฿{m.income.toLocaleString(locale, { minimumFractionDigits: 2 })}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-medium text-rose-600">
-                      ฿{m.expense.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                    <td className="py-2.5 px-4 text-right font-medium text-rose-600 dark:text-rose-400">
+                      ฿{m.expense.toLocaleString(locale, { minimumFractionDigits: 2 })}
                     </td>
                     <td
                       className={`py-2.5 px-4 text-right font-bold ${
-                        isPositive ? 'text-slate-900' : 'text-rose-600'
+                        isPositive
+                          ? 'text-slate-900 dark:text-slate-100'
+                          : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       {isPositive ? '+' : ''}฿
-                      {m.net.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                      {m.net.toLocaleString(locale, { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-2.5 px-4 text-center">
                       <span
                         className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
                           isPositive
-                            ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            : 'bg-rose-50 text-rose-800 border border-rose-200'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'bg-rose-50 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                         }`}
                       >
-                        {isPositive ? 'เงินเหลือ' : 'ใช้เกิน'}
+                        {isPositive
+                          ? t('annual.statusSurplus')
+                          : t('annual.statusDeficit')}
                       </span>
                     </td>
                   </tr>
@@ -454,27 +491,27 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
             </tbody>
             {/* Total Row */}
             <tfoot>
-              <tr className="bg-slate-50 font-bold text-slate-900 border-t-2 border-slate-200">
-                <td className="py-3 px-4">
-                  ผลรวมทั้งปี
+              <tr className="bg-slate-50 dark:bg-slate-800/70 font-bold text-slate-900 dark:text-slate-100 border-t-2 border-slate-200 dark:border-slate-700">
+                <td className="py-3 px-4">{t('annual.totalRow')}</td>
+                <td className="py-3 px-4 text-right text-emerald-700 dark:text-emerald-400">
+                  ฿{totalIncome.toLocaleString(locale, { minimumFractionDigits: 2 })}
                 </td>
-                <td className="py-3 px-4 text-right text-emerald-700">
-                  ฿{totalIncome.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-                </td>
-                <td className="py-3 px-4 text-right text-rose-700">
-                  ฿{totalExpense.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                <td className="py-3 px-4 text-right text-rose-700 dark:text-rose-400">
+                  ฿{totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
                 </td>
                 <td
                   className={`py-3 px-4 text-right ${
-                    netBalance >= 0 ? 'text-slate-900' : 'text-rose-700'
+                    netBalance >= 0
+                      ? 'text-slate-900 dark:text-slate-100'
+                      : 'text-rose-700 dark:text-rose-400'
                   }`}
                 >
                   {netBalance >= 0 ? '+' : ''}฿
-                  {netBalance.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+                  {netBalance.toLocaleString(locale, { minimumFractionDigits: 2 })}
                 </td>
                 <td className="py-3 px-4 text-center">
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 text-slate-800">
-                    ออม {savingsRate.toFixed(1)}%
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200">
+                    {t('annual.savedPercent', { rate: savingsRate.toFixed(1) })}
                   </span>
                 </td>
               </tr>
@@ -484,4 +521,6 @@ export const AnnualDashboardTab: React.FC<AnnualDashboardTabProps> = ({
       </div>
     </div>
   );
-};
+});
+
+AnnualDashboardTab.displayName = 'AnnualDashboardTab';

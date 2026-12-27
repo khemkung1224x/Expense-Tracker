@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   Transaction,
   TransactionType,
@@ -7,6 +7,15 @@ import {
   INCOME_CATEGORIES,
   EXPENSE_CATEGORIES,
 } from '../types';
+import {
+  MAX_TITLE_LENGTH,
+  MIN_AMOUNT,
+  MAX_AMOUNT,
+  sanitizeText,
+  validateTransactionInput,
+  type TransactionFieldErrorKey,
+} from '../lib/validation';
+import { useI18n } from '../lib/i18n';
 import {
   PlusCircle,
   MinusCircle,
@@ -29,13 +38,19 @@ interface EntryFormTabProps {
   onOpenSheetsModal: () => void;
 }
 
-export const EntryFormTab: React.FC<EntryFormTabProps> = ({
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900';
+
+export const EntryFormTab: React.FC<EntryFormTabProps> = React.memo(({
   transactions,
   onAddTransaction,
   onDeleteTransaction,
   isSaving,
   onOpenSheetsModal,
 }) => {
+  const { language, t } = useI18n();
+  const locale = language === 'th' ? 'th-TH' : 'en-US';
+
   // Form State
   const todayStr = new Date().toLocaleDateString('en-CA');
   const [date, setDate] = useState<string>(todayStr);
@@ -46,6 +61,10 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
   const [wallet, setWallet] = useState<WalletType>('เงินสด');
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Partial<Record<TransactionFieldErrorKey, string>>
+  >({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Quick Amount adders
   const quickAmounts = [50, 100, 500, 1000];
@@ -54,177 +73,272 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
   const quickExpenseTitles = ['7-eleven', 'Grab', 'Line man', 'เติมน้ำมัน', 'อื่นๆ'];
   const quickIncomeTitles = ['เงินเดือน', 'มีคนให้', 'รับจ้างฟรีแลนซ์', 'อื่นๆ'];
 
-  // Handle Switch Type
-  const handleTypeChange = (newType: TransactionType) => {
-    setType(newType);
+  const clearErrors = useCallback(() => {
     setFormError(null);
-    if (newType === 'income') {
-      setCategory(INCOME_CATEGORIES[0]);
-    } else {
-      setCategory(EXPENSE_CATEGORIES[0]);
-    }
-  };
+    setFieldErrors({});
+  }, []);
+
+  // Handle Switch Type
+  const handleTypeChange = useCallback(
+    (newType: TransactionType) => {
+      setType(newType);
+      clearErrors();
+      if (newType === 'income') {
+        setCategory(INCOME_CATEGORIES[0]);
+      } else {
+        setCategory(EXPENSE_CATEGORIES[0]);
+      }
+    },
+    [clearErrors]
+  );
+
+  // Map validation errors to localized strings
+  const localizeFieldErrors = useCallback(
+    (
+      rawErrors: Partial<Record<TransactionFieldErrorKey, string>>
+    ): Partial<Record<TransactionFieldErrorKey, string>> => {
+      const localized: Partial<Record<TransactionFieldErrorKey, string>> = {};
+      if (rawErrors.type) {
+        localized.type = t('validation.invalidType');
+      }
+      if (rawErrors.title) {
+        const trimmedLen = title.trim().length;
+        localized.title =
+          trimmedLen > MAX_TITLE_LENGTH
+            ? t('validation.titleTooLong', { max: MAX_TITLE_LENGTH })
+            : t('validation.titleRequired');
+      }
+      if (rawErrors.amount) {
+        localized.amount = t('validation.invalidAmount', {
+          min: MIN_AMOUNT.toLocaleString(locale),
+          max: MAX_AMOUNT.toLocaleString(locale),
+        });
+      }
+      if (rawErrors.date) {
+        localized.date = t('validation.dateRequired');
+      }
+      if (rawErrors.category) {
+        localized.category = t('validation.categoryRequired');
+      }
+      if (rawErrors.wallet) {
+        localized.wallet = t('validation.walletRequired');
+      }
+      return localized;
+    },
+    [locale, t, title]
+  );
 
   // Handle Submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const numAmount = parseFloat(amount);
-    if (!numAmount || numAmount <= 0) {
-      setFormError('กรุณาระบุจำนวนเงินที่ถูกต้อง (มากกว่า 0)');
-      return;
-    }
-    if (!title.trim()) {
-      setFormError('กรุณาระบุชื่อรายการ');
-      return;
-    }
 
-    setFormError(null);
-
-    await onAddTransaction({
+    const validation = validateTransactionInput({
+      title,
+      amount,
       date,
-      type,
-      title: title.trim(),
-      amount: numAmount,
       category,
       wallet,
+      type,
     });
 
-    setTitle('');
-    setAmount('');
+    if (!validation.valid || validation.parsedAmount === null) {
+      const localized = localizeFieldErrors(validation.errors);
+      setFieldErrors(localized);
+      const firstLocalized =
+        Object.values(localized).find(Boolean) || validation.firstError;
+      setFormError(firstLocalized || t('validation.saveFailed'));
+      return;
+    }
+
+    clearErrors();
+    setIsSubmitting(true);
+
+    try {
+      const safeTitle = sanitizeText(title, MAX_TITLE_LENGTH);
+      await onAddTransaction({
+        date,
+        type,
+        title: safeTitle,
+        amount: validation.parsedAmount,
+        category,
+        wallet,
+      });
+
+      setTitle('');
+      setAmount('');
+      setDate(todayStr);
+      setCategory(type === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : t('validation.saveFailed'));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
-  // Recent 10 transactions
-  const recentTransactions = [...transactions]
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .slice(0, 10);
+  // Recent 10 transactions — useMemo to prevent re-calc on unrelated state changes
+  const recentTransactions = useMemo(() => {
+    return [...transactions]
+      .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+      .slice(0, 10);
+  }, [transactions]);
 
-  // Quick calculations for today
-  const todayTransactions = transactions.filter((t) => t.date === todayStr);
-  const todayExpense = todayTransactions
-    .filter((t) => t.type === 'expense')
-    .reduce((s, t) => s + t.amount, 0);
-  const todayIncome = todayTransactions
-    .filter((t) => t.type === 'income')
-    .reduce((s, t) => s + t.amount, 0);
+  // Quick calculations for today — useMemo for performance
+  const { todayExpense, todayIncome } = useMemo(() => {
+    let expense = 0;
+    let income = 0;
+    for (const tx of transactions) {
+      if (tx.date === todayStr) {
+        if (tx.type === 'expense') expense += tx.amount;
+        else if (tx.type === 'income') income += tx.amount;
+      }
+    }
+    return { todayExpense: expense, todayIncome: income };
+  }, [transactions, todayStr]);
+
+  const busy = isSaving || isSubmitting;
 
   return (
     <div className="space-y-5 max-w-3xl mx-auto">
       {/* Quick Today Overview Pills */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div className="bg-white border border-slate-200/80 p-3.5 rounded-2xl shadow-sm">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
-            <span>รายจ่ายวันนี้</span>
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm transition-colors">
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-1">
+            <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+            <span>{t('entry.todayExpense')}</span>
           </div>
-          <div className="text-base sm:text-lg font-bold text-rose-600">
-            ฿{todayExpense.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
-          </div>
-        </div>
-
-        <div className="bg-white border border-slate-200/80 p-3.5 rounded-2xl shadow-sm">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 mb-1">
-            <CheckCircle className="w-3.5 h-3.5 text-emerald-500" />
-            <span>รายรับวันนี้</span>
-          </div>
-          <div className="text-base sm:text-lg font-bold text-emerald-600">
-            ฿{todayIncome.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+          <div className="text-base sm:text-lg font-bold text-rose-600 dark:text-rose-400">
+            ฿{todayExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
         </div>
 
-        <div className="col-span-2 sm:col-span-1 bg-white border border-slate-200/80 p-3.5 rounded-2xl shadow-sm flex items-center justify-between">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm transition-colors">
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mb-1">
+            <CheckCircle className="w-3.5 h-3.5 text-emerald-500" aria-hidden="true" />
+            <span>{t('entry.todayIncome')}</span>
+          </div>
+          <div className="text-base sm:text-lg font-bold text-emerald-600 dark:text-emerald-400">
+            ฿{todayIncome.toLocaleString(locale, { minimumFractionDigits: 2 })}
+          </div>
+        </div>
+
+        <div className="col-span-2 sm:col-span-1 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-3.5 rounded-2xl shadow-sm flex items-center justify-between transition-colors">
           <div>
-            <div className="text-xs font-semibold text-slate-800">
-              Google Sheets
+            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+              {t('entry.sheetsCardTitle')}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              ซิงก์ข้อมูลลงสเปรดชีต
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {t('entry.sheetsCardSubtitle')}
             </div>
           </div>
           <button
+            type="button"
             onClick={onOpenSheetsModal}
-            className="text-xs font-semibold px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg transition-colors cursor-pointer"
+            className={`text-xs font-semibold px-2.5 py-1.5 bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white rounded-lg transition-colors cursor-pointer ${FOCUS_RING}`}
           >
-            ตั้งค่าชีต
+            {t('nav.setupSheets')}
           </button>
         </div>
       </div>
 
       {/* Main Form Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-7 shadow-sm">
-        <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-7 shadow-sm transition-colors">
+        <div className="flex items-center justify-between pb-4 mb-5 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-500" />
-              บันทึกรายการ
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" aria-hidden="true" />
+              {t('entry.formTitle')}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5">
-              เลือกประเภท ระบุจำนวนเงิน และเลือกกระเป๋าตัง
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {t('entry.formSubtitle')}
             </p>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          {/* 1. Toggle Switch: รายรับ vs รายจ่าย */}
-          <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl">
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+          {/* 1. Toggle Switch: Income vs Expense */}
+          <div
+            className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl"
+            role="group"
+            aria-label="Transaction type"
+          >
             <button
               type="button"
+              aria-pressed={type === 'income'}
               onClick={() => handleTypeChange('income')}
-              className={`py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer ${FOCUS_RING} ${
                 type === 'income'
                   ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <PlusCircle className="w-4 h-4" />
-              <span>รายรับ (Income)</span>
+              <PlusCircle className="w-4 h-4" aria-hidden="true" />
+              <span>{t('entry.income')}</span>
             </button>
 
             <button
               type="button"
+              aria-pressed={type === 'expense'}
               onClick={() => handleTypeChange('expense')}
-              className={`py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              className={`py-2.5 px-3 rounded-lg font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all cursor-pointer ${FOCUS_RING} ${
                 type === 'expense'
                   ? 'bg-rose-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
               }`}
             >
-              <MinusCircle className="w-4 h-4" />
-              <span>รายจ่าย (Expense)</span>
+              <MinusCircle className="w-4 h-4" aria-hidden="true" />
+              <span>{t('entry.expense')}</span>
             </button>
           </div>
 
           {/* 2. Amount Input */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              จำนวนเงิน (บาท) *
+            <label
+              htmlFor="tx-amount"
+              className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+            >
+              {t('entry.amountLabel')}
             </label>
             <div className="relative">
-              <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-slate-400">
+              <span
+                className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-slate-400 dark:text-slate-500"
+                aria-hidden="true"
+              >
                 ฿
               </span>
               <input
+                id="tx-amount"
                 type="number"
                 step="any"
-                min="0"
+                min={MIN_AMOUNT}
+                max={MAX_AMOUNT}
                 placeholder="0.00"
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);
-                  if (formError) setFormError(null);
+                  if (formError || fieldErrors.amount) clearErrors();
                 }}
                 required
+                aria-label={t('entry.amountLabel')}
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors.amount)}
+                aria-describedby={fieldErrors.amount ? 'amount-error' : undefined}
                 className={`w-full pl-11 pr-4 py-3 text-2xl sm:text-3xl font-bold rounded-xl border transition-all focus:outline-none focus:ring-2 ${
                   type === 'income'
-                    ? 'border-emerald-200 text-emerald-600 focus:border-emerald-500 focus:ring-emerald-100 bg-emerald-50/20'
-                    : 'border-rose-200 text-rose-600 focus:border-rose-500 focus:ring-rose-100 bg-rose-50/20'
+                    ? 'border-emerald-200 dark:border-emerald-800/80 text-emerald-600 dark:text-emerald-400 focus:border-emerald-500 focus:ring-emerald-100 dark:focus:ring-emerald-900/50 bg-emerald-50/20 dark:bg-emerald-950/20'
+                    : 'border-rose-200 dark:border-rose-800/80 text-rose-600 dark:text-rose-400 focus:border-rose-500 focus:ring-rose-100 dark:focus:ring-rose-900/50 bg-rose-50/20 dark:bg-rose-950/20'
                 }`}
               />
             </div>
+            {fieldErrors.amount && (
+              <p id="amount-error" role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.amount}
+              </p>
+            )}
 
             {/* Quick Amount Chips */}
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
-              <span className="text-[11px] text-slate-400">
-                เพิ่มด่วน:
+              <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                {t('entry.quickAdd')}
               </span>
               {quickAmounts.map((q) => (
                 <button
@@ -233,11 +347,11 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                   onClick={() => {
                     const current = parseFloat(amount) || 0;
                     setAmount((current + q).toString());
-                    if (formError) setFormError(null);
+                    if (formError) clearErrors();
                   }}
-                  className="text-xs px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium transition-colors cursor-pointer"
+                  className={`text-xs px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium transition-colors cursor-pointer ${FOCUS_RING}`}
                 >
-                  +{q.toLocaleString()} ฿
+                  +{q.toLocaleString(locale)} ฿
                 </button>
               ))}
               {amount && (
@@ -245,11 +359,11 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                   type="button"
                   onClick={() => {
                     setAmount('');
-                    if (formError) setFormError(null);
+                    if (formError) clearErrors();
                   }}
-                  className="text-xs px-2 py-1 text-slate-400 hover:text-rose-500 transition-colors ml-auto cursor-pointer"
+                  className={`text-xs px-2 py-1 text-slate-400 dark:text-slate-500 hover:text-rose-500 dark:hover:text-rose-400 transition-colors ml-auto cursor-pointer rounded ${FOCUS_RING}`}
                 >
-                  ล้างค่า
+                  {t('common.clear')}
                 </button>
               )}
             </div>
@@ -257,21 +371,49 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
 
           {/* 3. Title with Quick Suggestions */}
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-slate-400" />
-              ชื่อรายการ *
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="tx-title"
+                className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5"
+              >
+                <FileText className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                {t('entry.titleLabel')}
+              </label>
+              <span
+                className={`text-[11px] font-medium ${
+                  title.trim().length > MAX_TITLE_LENGTH
+                    ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                    : 'text-slate-400 dark:text-slate-500'
+                }`}
+              >
+                {title.length}/{MAX_TITLE_LENGTH}
+              </span>
+            </div>
             <input
+              id="tx-title"
               type="text"
-              placeholder={type === 'income' ? 'เช่น เงินเดือน, ค่าจ้างงานเสริม' : 'เช่น ข้าวเที่ยง, ค่าน้ำมัน, ช้อปปิ้ง'}
+              placeholder={
+                type === 'income'
+                  ? t('entry.titlePlaceholderIncome')
+                  : t('entry.titlePlaceholderExpense')
+              }
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                if (formError) setFormError(null);
+                if (formError || fieldErrors.title) clearErrors();
               }}
               required
-              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100"
+              aria-label={t('entry.titleLabel')}
+              aria-required="true"
+              aria-invalid={Boolean(fieldErrors.title)}
+              aria-describedby={fieldErrors.title ? 'title-error' : undefined}
+              className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40"
             />
+            {fieldErrors.title && (
+              <p id="title-error" role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                {fieldErrors.title}
+              </p>
+            )}
             {/* Quick Title Chips */}
             <div className="flex flex-wrap items-center gap-1.5 mt-2">
               {(type === 'income' ? quickIncomeTitles : quickExpenseTitles).map((item) => (
@@ -280,9 +422,9 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                   type="button"
                   onClick={() => {
                     setTitle(item);
-                    if (formError) setFormError(null);
+                    if (formError) clearErrors();
                   }}
-                  className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-600 cursor-pointer transition-colors"
+                  className={`text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 cursor-pointer transition-colors ${FOCUS_RING}`}
                 >
                   {item}
                 </button>
@@ -294,32 +436,52 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             {/* Date */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                วันที่
+              <label
+                htmlFor="tx-date"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5"
+              >
+                <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                {t('entry.dateLabel')}
               </label>
               <input
+                id="tx-date"
                 type="date"
                 value={date}
                 onChange={(e) => {
                   setDate(e.target.value);
-                  if (formError) setFormError(null);
+                  if (formError || fieldErrors.date) clearErrors();
                 }}
                 required
-                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100 font-medium"
+                aria-label={t('entry.dateLabel')}
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors.date)}
+                aria-describedby={fieldErrors.date ? 'date-error' : undefined}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40 font-medium"
               />
+              {fieldErrors.date && (
+                <p id="date-error" role="alert" className="mt-1 text-xs text-rose-600 dark:text-rose-400">
+                  {fieldErrors.date}
+                </p>
+              )}
             </div>
 
             {/* Category Dropdown */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                <Tag className="w-3.5 h-3.5 text-slate-400" />
-                กลุ่ม ({type === 'income' ? 'รายรับ' : 'รายจ่าย'}) *
+              <label
+                htmlFor="tx-category"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5"
+              >
+                <Tag className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                {t('entry.categoryLabel')} ({type === 'income' ? t('entry.incomeShort') : t('entry.expenseShort')}) *
               </label>
               <select
+                id="tx-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100 font-medium"
+                aria-label={`${t('entry.categoryLabel')} (${type === 'income' ? t('entry.incomeShort') : t('entry.expenseShort')})`}
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors.category)}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40 font-medium"
               >
                 {type === 'income'
                   ? INCOME_CATEGORIES.map((c) => (
@@ -337,43 +499,51 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
 
             {/* Wallet Dropdown with Bank Badges */}
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
-                <Wallet className="w-3.5 h-3.5 text-slate-400" />
-                กระเป๋าตัง *
+              <label
+                htmlFor="tx-wallet"
+                className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5"
+              >
+                <Wallet className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+                {t('entry.walletLabel')}
               </label>
               <select
+                id="tx-wallet"
                 value={wallet}
                 onChange={(e) => setWallet(e.target.value as WalletType)}
-                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 focus:ring-2 focus:ring-slate-100 font-medium"
+                aria-label={t('entry.walletLabel')}
+                aria-required="true"
+                aria-invalid={Boolean(fieldErrors.wallet)}
+                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40 font-medium"
               >
-                <option value="SCB">🟣 SCB (ไทยพาณิชย์)</option>
-                <option value="K+">🟢 K+ (กสิกรไทย)</option>
-                <option value="BAAC">🔵 BAAC (ธ.ก.ส.)</option>
-                <option value="เงินสด">🟡 เงินสด (Cash)</option>
+                <option value="SCB">🟣 {t('wallets.SCB')}</option>
+                <option value="K+">🟢 {t('wallets.K+')}</option>
+                <option value="BAAC">🔵 {t('wallets.BAAC')}</option>
+                <option value="เงินสด">🟡 {t('wallets.เงินสด')}</option>
               </select>
             </div>
           </div>
 
           {/* Wallet Preview Badge */}
-          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200/60 text-xs">
-            <span className="text-slate-500">กระเป๋าที่เลือก:</span>
+          <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/60 text-xs">
+            <span className="text-slate-500 dark:text-slate-400">{t('entry.selectedWallet')}</span>
             <span
               className={`px-2.5 py-0.5 rounded-lg font-semibold flex items-center gap-1.5 ${
                 WALLET_CONFIG[wallet].badgeBg
               }`}
             >
-              <span>{WALLET_CONFIG[wallet].icon}</span>
-              <span>{WALLET_CONFIG[wallet].label}</span>
+              <span aria-hidden="true">{WALLET_CONFIG[wallet].icon}</span>
+              <span>{t(`wallets.${wallet}`)}</span>
             </span>
           </div>
 
-          {/* Inline Validation Error */}
+          {/* Inline Validation Error Banner */}
           {formError && (
             <div
               role="alert"
-              className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-center gap-2"
+              aria-live="assertive"
+              className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-xs font-medium flex items-center gap-2"
             >
-              <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0" />
+              <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0" aria-hidden="true" />
               <span>{formError}</span>
             </div>
           )}
@@ -381,24 +551,29 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
           {/* Submit Button */}
           <button
             type="submit"
-            disabled={isSaving}
-            className={`w-full py-3.5 px-6 rounded-xl font-bold text-sm text-white shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer ${
+            disabled={busy}
+            className={`w-full py-3.5 px-6 rounded-xl font-bold text-sm text-white shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer ${FOCUS_RING} ${
               type === 'income'
                 ? 'bg-emerald-600 hover:bg-emerald-700'
                 : 'bg-rose-600 hover:bg-rose-700'
-            } ${isSaving ? 'opacity-70 cursor-not-allowed' : 'active:scale-[0.99]'}`}
+            } ${busy ? 'opacity-70 cursor-not-allowed' : 'active:scale-[0.99]'}`}
           >
-            {isSaving ? (
+            {busy ? (
               <>
-                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                <span>กำลังบันทึกข้อมูล...</span>
+                <div
+                  className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"
+                  aria-hidden="true"
+                />
+                <span>{t('entry.saving')}</span>
               </>
             ) : (
               <>
-                <CheckCircle className="w-4 h-4" />
+                <CheckCircle className="w-4 h-4" aria-hidden="true" />
                 <span>
-                  บันทึก{type === 'income' ? 'รายรับ' : 'รายจ่าย'}
-                  {amount ? ` ฿${parseFloat(amount).toLocaleString('th-TH')}` : ''}
+                  {type === 'income' ? t('entry.submitIncome') : t('entry.submitExpense')}
+                  {amount && !Number.isNaN(parseFloat(amount))
+                    ? ` ฿${parseFloat(amount).toLocaleString(locale)}`
+                    : ''}
                 </span>
               </>
             )}
@@ -407,30 +582,30 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
       </div>
 
       {/* Recent Transactions List */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-sm">
-        <div className="flex items-center justify-between mb-3 pb-3 border-b border-slate-100">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 sm:p-6 shadow-sm transition-colors">
+        <div className="flex items-center justify-between mb-3 pb-3 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <h3 className="font-bold text-slate-900 text-sm sm:text-base">
-              ประวัติรายการล่าสุด
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base">
+              {t('entry.recentTitle')}
             </h3>
-            <p className="text-xs text-slate-400">
-              แสดง 10 รายการล่าสุด
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              {t('entry.recentSubtitle')}
             </p>
           </div>
-          <span className="text-xs bg-slate-100 px-2.5 py-1 rounded-lg text-slate-600 font-medium">
-            รวม {transactions.length} รายการ
+          <span className="text-xs bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg text-slate-600 dark:text-slate-300 font-medium">
+            {t('entry.totalItems', { count: transactions.length })}
           </span>
         </div>
 
         {recentTransactions.length === 0 ? (
-          <div className="text-center py-10 text-slate-400 text-xs">
-            <p>ยังไม่มีรายการบันทึก</p>
-            <p className="text-[11px] mt-1 text-slate-300">
-              กรอกฟอร์มด้านบนเพื่อเริ่มต้นบันทึก
+          <div className="text-center py-10 text-slate-400 dark:text-slate-500 text-xs">
+            <p>{t('entry.emptyTitle')}</p>
+            <p className="text-[11px] mt-1 text-slate-300 dark:text-slate-600">
+              {t('entry.emptySubtitle')}
             </p>
           </div>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
             {recentTransactions.map((tx) => {
               const wConfig = WALLET_CONFIG[tx.wallet] || WALLET_CONFIG['เงินสด'];
               const isIncome = tx.type === 'income';
@@ -438,35 +613,36 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
               return (
                 <div
                   key={tx.id}
-                  className="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50/70 px-2 rounded-xl transition-colors"
+                  className="py-3 flex items-center justify-between gap-3 group hover:bg-slate-50/70 dark:hover:bg-slate-800/50 px-2 rounded-xl transition-colors"
                 >
                   {/* Left: Icon & Details */}
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center font-bold text-sm flex-shrink-0 ${
                         isIncome
-                          ? 'bg-emerald-50 text-emerald-600 border border-emerald-200'
-                          : 'bg-rose-50 text-rose-600 border border-rose-200'
+                          ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800'
+                          : 'bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-800'
                       }`}
+                      aria-hidden="true"
                     >
                       {isIncome ? '+' : '-'}
                     </div>
 
                     <div className="min-w-0">
-                      <div className="font-semibold text-xs sm:text-sm text-slate-900 truncate">
+                      <div className="font-semibold text-xs sm:text-sm text-slate-900 dark:text-slate-100 truncate">
                         {tx.title}
                       </div>
                       <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-slate-400 dark:text-slate-500">
                           {tx.date}
                         </span>
-                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 font-medium">
+                        <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-medium">
                           {tx.category}
                         </span>
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded-md font-semibold flex items-center gap-1 ${wConfig.badgeBg}`}
                         >
-                          <span>{wConfig.icon}</span>
+                          <span aria-hidden="true">{wConfig.icon}</span>
                           <span>{wConfig.name}</span>
                         </span>
                       </div>
@@ -478,12 +654,12 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                     <span
                       className={`text-xs sm:text-sm font-bold ${
                         isIncome
-                          ? 'text-emerald-600'
-                          : 'text-rose-600'
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       {isIncome ? '+' : '-'}฿
-                      {tx.amount.toLocaleString('th-TH', {
+                      {tx.amount.toLocaleString(locale, {
                         minimumFractionDigits: 2,
                       })}
                     </span>
@@ -491,28 +667,32 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
                     {deleteConfirmId === tx.id ? (
                       <div className="flex items-center gap-1">
                         <button
+                          type="button"
                           onClick={() => {
                             onDeleteTransaction(tx.id);
                             setDeleteConfirmId(null);
                           }}
-                          className="px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer"
+                          className={`px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer ${FOCUS_RING}`}
                         >
-                          ยืนยัน
+                          {t('common.confirm')}
                         </button>
                         <button
+                          type="button"
                           onClick={() => setDeleteConfirmId(null)}
-                          className="px-2 py-0.5 text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 rounded cursor-pointer"
+                          className={`px-2 py-0.5 text-xs bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded cursor-pointer ${FOCUS_RING}`}
                         >
-                          ยกเลิก
+                          {t('common.cancel')}
                         </button>
                       </div>
                     ) : (
                       <button
+                        type="button"
                         onClick={() => setDeleteConfirmId(tx.id)}
-                        title="ลบรายการ"
-                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                        title={t('common.delete')}
+                        aria-label={`${t('common.delete')}: ${tx.title}`}
+                        className={`text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer ${FOCUS_RING}`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -524,4 +704,6 @@ export const EntryFormTab: React.FC<EntryFormTabProps> = ({
       </div>
     </div>
   );
-};
+});
+
+EntryFormTab.displayName = 'EntryFormTab';

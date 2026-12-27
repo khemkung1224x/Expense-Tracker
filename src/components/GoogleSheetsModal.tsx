@@ -4,6 +4,8 @@ import {
   DEPLOY_GUIDE_STEPS,
 } from '../data/appsScriptCode';
 import { isEnvWebAppUrl } from '../data/mockData';
+import { useI18n } from '../lib/i18n';
+import { logger } from '../lib/logger';
 import {
   X,
   Copy,
@@ -28,7 +30,10 @@ interface GoogleSheetsModalProps {
   isSyncing: boolean;
 }
 
-export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900';
+
+export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
   isOpen,
   onClose,
   webAppUrl,
@@ -36,6 +41,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
   onSyncWithSheets,
   isSyncing,
 }) => {
+  const { t } = useI18n();
   const [activeSubTab, setActiveSubTab] = useState<'url' | 'code' | 'html' | 'guide'>('url');
   const [inputUrl, setInputUrl] = useState<string>(webAppUrl);
   const [copiedCode, setCopiedCode] = useState<boolean>(false);
@@ -52,6 +58,18 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
     setInputUrl(webAppUrl);
   }, [webAppUrl, isOpen]);
 
+  // Close modal on Escape key
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   // Dynamically load standalone HTML bundle only when user opens the 'html' tab
   useEffect(() => {
     if (!isOpen || activeSubTab !== 'html' || standaloneHtml !== null) return;
@@ -64,7 +82,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
         }
       })
       .catch((err) => {
-        console.error('Failed to load standaloneHtml:', err);
+        logger.captureException(err, { context: 'loadStandaloneHtml' });
       })
       .finally(() => {
         if (!cancelled) {
@@ -85,7 +103,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       setCopiedCode(true);
       setTimeout(() => setCopiedCode(false), 2500);
     } catch {
-      alert('กรุณาคัดลอกจากกล่องข้อความ');
+      logger.warn('Clipboard write failed for Code.gs');
     }
   };
 
@@ -97,7 +115,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       setCopiedHtml(true);
       setTimeout(() => setCopiedHtml(false), 2500);
     } catch {
-      alert('กรุณาคัดลอกจากกล่องข้อความ');
+      logger.warn('Clipboard write failed for Index.html');
     }
   };
 
@@ -133,7 +151,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
     onSaveWebAppUrl(inputUrl);
     setTestStatus({
       status: 'idle',
-      message: 'บันทึก URL เรียบร้อยแล้ว',
+      message: t('sheetsModal.urlSavedInline'),
     });
   };
 
@@ -142,14 +160,14 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
     if (!inputUrl.trim()) {
       setTestStatus({
         status: 'error',
-        message: 'กรุณากรอก Web App URL ก่อนทดสอบ',
+        message: t('sheetsModal.urlRequiredInline'),
       });
       return;
     }
 
     setTestStatus({
       status: 'testing',
-      message: 'กำลังตรวจสอบการเชื่อมต่อกับ Apps Script...',
+      message: t('sheetsModal.testing'),
     });
 
     try {
@@ -163,103 +181,107 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       });
 
       if (!res.ok) {
-        throw new Error(`HTTP ${res.status}: ไม่สามารถเชื่อมต่อได้`);
+        throw new Error(`HTTP ${res.status}`);
       }
 
       const data = await res.json();
       if (data.success) {
         setTestStatus({
           status: 'success',
-          message: 'เชื่อมต่อสำเร็จ! Google Sheets พร้อมทำงานร่วมกับแอป',
+          message: t('sheetsModal.testSuccess'),
         });
         onSaveWebAppUrl(inputUrl);
       } else {
-        throw new Error(data.message || 'การตอบกลับไม่สมบูรณ์');
+        throw new Error(data.message || 'Invalid response');
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const errMessage = err instanceof Error ? err.message : String(err);
       setTestStatus({
         status: 'error',
-        message: `เชื่อมต่อไม่สำเร็จ: ${err.message || 'โปรดตรวจสอบการตั้งค่า Deploy เป็น Anyone และ URL ให้ถูกต้อง'}`,
+        message: `${t('sheetsModal.testErrorPrefix')} ${errMessage}`,
       });
     }
   };
 
+  const subTabs: {
+    id: 'url' | 'html' | 'code' | 'guide';
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    iconClass?: string;
+  }[] = [
+    { id: 'url', label: t('sheetsModal.tabUrl'), icon: Link2 },
+    { id: 'html', label: t('sheetsModal.tabHtml'), icon: FileCode, iconClass: 'text-amber-600 dark:text-amber-400' },
+    { id: 'code', label: t('sheetsModal.tabCode'), icon: Code2 },
+    { id: 'guide', label: t('sheetsModal.tabGuide'), icon: BookOpen },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-xs">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 dark:bg-slate-950/75 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="sheets-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="p-5 border-b border-slate-100 flex items-center justify-between">
+        <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-100">
-              <FileSpreadsheet className="w-5 h-5" />
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-100 dark:border-emerald-800">
+              <FileSpreadsheet className="w-5 h-5" aria-hidden="true" />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">
-                Google Sheets & Apps Script Hub
+              <h3
+                id="sheets-modal-title"
+                className="font-bold text-slate-900 dark:text-slate-100 text-base"
+              >
+                {t('sheetsModal.title')}
               </h3>
-              <p className="text-xs text-slate-500">
-                จัดการบันทึก ซิงก์ และดาวน์โหลดโค้ดสำหรับนำไปโฮสต์
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {t('sheetsModal.subtitle')}
               </p>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
+            aria-label={t('common.close')}
+            className={`p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer ${FOCUS_RING}`}
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
         {/* Sub Tabs */}
-        <div className="flex border-b border-slate-100 px-5 pt-2 gap-2 bg-slate-50/50 overflow-x-auto">
-          <button
-            onClick={() => setActiveSubTab('url')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center gap-1.5 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeSubTab === 'url'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Link2 className="w-4 h-4" />
-            <span>Web App URL</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('html')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center gap-1.5 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeSubTab === 'html'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <FileCode className="w-4 h-4 text-amber-600" />
-            <span>ไฟล์ HTML หน้าเว็บ (ก้อนเดียวจบ)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('code')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center gap-1.5 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeSubTab === 'code'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Code2 className="w-4 h-4" />
-            <span>โค้ด Code.gs</span>
-          </button>
-
-          <button
-            onClick={() => setActiveSubTab('guide')}
-            className={`pb-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center gap-1.5 border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-              activeSubTab === 'guide'
-                ? 'border-slate-900 text-slate-900'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <BookOpen className="w-4 h-4" />
-            <span>วิธีติดตั้ง 4 ขั้นตอน</span>
-          </button>
+        <div
+          role="tablist"
+          aria-label="Google Sheets settings tabs"
+          className="flex border-b border-slate-100 dark:border-slate-800 px-5 pt-2 gap-2 bg-slate-50/50 dark:bg-slate-950/40 overflow-x-auto"
+        >
+          {subTabs.map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeSubTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveSubTab(tab.id)}
+                className={`pb-2.5 px-3 text-xs sm:text-sm font-semibold flex items-center gap-1.5 border-b-2 transition-all cursor-pointer whitespace-nowrap rounded-t ${FOCUS_RING} ${
+                  isActive
+                    ? 'border-slate-900 dark:border-emerald-400 text-slate-900 dark:text-slate-100'
+                    : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${tab.iconClass ?? ''}`} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
         </div>
 
         {/* Content Area */}
@@ -268,42 +290,50 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
           {activeSubTab === 'url' && (
             <div className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Google Apps Script Web App URL
+                <label
+                  htmlFor="sheets-webapp-url"
+                  className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                >
+                  {t('sheetsModal.urlLabel')}
                 </label>
                 <div className="flex gap-2">
                   <input
+                    id="sheets-webapp-url"
                     type="url"
-                    placeholder="https://script.google.com/macros/s/.../exec"
+                    placeholder={t('sheetsModal.urlPlaceholder')}
                     value={inputUrl}
                     onChange={(e) => setInputUrl(e.target.value)}
-                    className="flex-1 px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 bg-white text-slate-900 focus:outline-none focus:border-slate-400 font-mono"
+                    aria-label={t('sheetsModal.urlLabel')}
+                    className="flex-1 px-3.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-slate-400 dark:focus:border-emerald-500 focus:ring-2 focus:ring-slate-100 dark:focus:ring-emerald-900/40 font-mono"
                   />
                   <button
+                    type="button"
                     onClick={handleSaveUrl}
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                    className={`px-4 py-2 bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${FOCUS_RING}`}
                   >
-                    บันทึก
+                    {t('sheetsModal.saveUrl')}
                   </button>
                 </div>
               </div>
 
               {/* Vercel Env Variable Status */}
               {isEnvWebAppUrl() ? (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
+                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <span className="font-bold">เชื่อมต่อผ่าน Vercel Environment Variable แล้ว</span>
-                    <p className="text-[11px] text-emerald-700 mt-0.5">
-                      ระบบดึงค่าจาก <code>VITE_GOOGLE_APPS_SCRIPT_URL</code> อัตโนมัติ ทำให้คอมพิวเตอร์และมือถือเข้าถึงชีตเดียวกัน 100%
+                    <span className="font-bold">{t('sheetsModal.envConnectedTitle')}</span>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                      {t('sheetsModal.envConnectedDesc')}
                     </p>
                   </div>
                 </div>
               ) : (
-                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                  <span className="font-bold text-slate-800">🚀 เตรียม Deploy บน Vercel:</span>
-                  <p className="text-[11px] mt-0.5 text-slate-500">
-                    สามารถนำ Web App URL ไปใส่ใน Vercel &rarr; <b>Settings</b> &rarr; <b>Environment Variables</b> ในชื่อ <code>VITE_GOOGLE_APPS_SCRIPT_URL</code> เพื่อให้ทุกเครื่องที่เปิดเว็บใช้ URL เดียวกันโดยไม่ต้องกรอกซ้ำ
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="font-bold text-slate-800 dark:text-slate-100">
+                    🚀 {t('sheetsModal.vercelTipTitle')}
+                  </span>
+                  <p className="text-[11px] mt-0.5 text-slate-500 dark:text-slate-400">
+                    {t('sheetsModal.vercelTipDesc')}
                   </p>
                 </div>
               )}
@@ -311,49 +341,55 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               {/* Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5 pt-1">
                 <button
+                  type="button"
                   onClick={handleTestConnection}
                   disabled={testStatus.status === 'testing'}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 transition-colors flex items-center gap-1.5 cursor-pointer ${FOCUS_RING}`}
                 >
-                  {testStatus.status === 'testing' ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-slate-600" />
-                  ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
-                  )}
-                  <span>ทดสอบการเชื่อมต่อ (Ping)</span>
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${
+                      testStatus.status === 'testing' ? 'animate-spin text-slate-600 dark:text-slate-300' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{t('sheetsModal.testConnection')}</span>
                 </button>
 
                 <button
+                  type="button"
                   onClick={onSyncWithSheets}
                   disabled={isSyncing || !inputUrl}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${FOCUS_RING}`}
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`}
+                    aria-hidden="true"
                   />
-                  <span>ดึงข้อมูลล่าสุดจาก Sheets</span>
+                  <span>{t('sheetsModal.syncNow')}</span>
                 </button>
               </div>
 
               {/* Status Box */}
               {testStatus.status !== 'idle' && (
                 <div
+                  role="status"
+                  aria-live="polite"
                   className={`p-3 rounded-xl text-xs flex items-start gap-2.5 ${
                     testStatus.status === 'success'
-                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800'
                       : testStatus.status === 'error'
-                      ? 'bg-rose-50 text-rose-800 border border-rose-200'
-                      : 'bg-slate-50 text-slate-800 border border-slate-200'
+                      ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-800 dark:text-rose-200 border border-rose-200 dark:border-rose-800'
+                      : 'bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700'
                   }`}
                 >
                   {testStatus.status === 'success' && (
-                    <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-600" />
+                    <CheckCircle2 className="w-4 h-4 flex-shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
                   )}
                   {testStatus.status === 'error' && (
-                    <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600" />
+                    <AlertCircle className="w-4 h-4 flex-shrink-0 text-rose-600 dark:text-rose-400" aria-hidden="true" />
                   )}
                   {testStatus.status === 'testing' && (
-                    <RefreshCw className="w-4 h-4 flex-shrink-0 animate-spin text-slate-600" />
+                    <RefreshCw className="w-4 h-4 flex-shrink-0 animate-spin text-slate-600 dark:text-slate-300" aria-hidden="true" />
                   )}
                   <span>{testStatus.message}</span>
                 </div>
@@ -361,44 +397,43 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
             </div>
           )}
 
-          {/* TAB 2: Standalone HTML (All-in-one file) */}
+          {/* TAB 2: Standalone HTML */}
           {activeSubTab === 'html' && (
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <span className="text-xs font-semibold text-slate-800">
-                    ไฟล์ Index.html ก้อนเดียวจบ (HTML + CSS + JS ครบครัน):
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {t('sheetsModal.tabHtml')}
                   </span>
-                  <p className="text-[11px] text-slate-500">
-                    นำไปใส่ใน Apps Script &rarr; สร้างไฟล์ HTML ชื่อ <b>Index</b> แล้ววางโค้ดนี้ได้ทันที
-                  </p>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
                   <button
+                    type="button"
                     onClick={handleCopyHtml}
                     disabled={isLoadingHtml || !standaloneHtml}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING}`}
                   >
                     {copiedHtml ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-white" />
-                        <span>คัดลอก HTML แล้ว</span>
+                        <Check className="w-3.5 h-3.5 text-white" aria-hidden="true" />
+                        <span>{t('sheetsModal.copiedHtml')}</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>คัดลอก HTML</span>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t('sheetsModal.copyHtml')}</span>
                       </>
                     )}
                   </button>
 
                   <button
+                    type="button"
                     onClick={handleDownloadHtml}
                     disabled={isLoadingHtml || !standaloneHtml}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${FOCUS_RING}`}
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>ดาวน์โหลด Index.html</span>
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t('sheetsModal.downloadHtml')}</span>
                   </button>
                 </div>
               </div>
@@ -406,11 +441,11 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               <div className="relative">
                 {isLoadingHtml || standaloneHtml === null ? (
                   <div className="p-8 rounded-xl bg-slate-900 text-slate-300 text-xs flex items-center justify-center gap-2 border border-slate-800">
-                    <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" />
-                    <span>กำลังโหลดไฟล์ Index.html...</span>
+                    <RefreshCw className="w-4 h-4 animate-spin text-emerald-400" aria-hidden="true" />
+                    <span>{t('sheetsModal.loadingHtml')}</span>
                   </div>
                 ) : (
-                  <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-72 border border-slate-800">
+                  <pre className="p-4 rounded-xl bg-slate-900 dark:bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-72 border border-slate-800">
                     <code>{standaloneHtml}</code>
                   </pre>
                 )}
@@ -421,40 +456,42 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
           {/* TAB 3: Code.gs */}
           {activeSubTab === 'code' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">
-                  สคริปต์ Code.gs สำหรับ Google Apps Script (doPost / doGet):
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {t('sheetsModal.tabCode')}
                 </span>
                 <div className="flex items-center gap-2">
                   <button
+                    type="button"
                     onClick={handleCopyCode}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-900 dark:bg-emerald-600 hover:bg-slate-800 dark:hover:bg-emerald-500 text-white flex items-center gap-1.5 transition-colors cursor-pointer ${FOCUS_RING}`}
                   >
                     {copiedCode ? (
                       <>
-                        <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>คัดลอกแล้ว</span>
+                        <Check className="w-3.5 h-3.5 text-emerald-400 dark:text-white" aria-hidden="true" />
+                        <span>{t('sheetsModal.copied')}</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>คัดลอกโค้ด</span>
+                        <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{t('sheetsModal.copyCode')}</span>
                       </>
                     )}
                   </button>
 
                   <button
+                    type="button"
                     onClick={handleDownloadCode}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer ${FOCUS_RING}`}
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>ดาวน์โหลด .gs</span>
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t('sheetsModal.downloadGs')}</span>
                   </button>
                 </div>
               </div>
 
               <div className="relative">
-                <pre className="p-4 rounded-xl bg-slate-900 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-72 border border-slate-800">
+                <pre className="p-4 rounded-xl bg-slate-900 dark:bg-slate-950 text-slate-100 font-mono text-[11px] leading-relaxed overflow-x-auto max-h-72 border border-slate-800">
                   <code>{GOOGLE_APPS_SCRIPT_CODE}</code>
                 </pre>
               </div>
@@ -467,39 +504,43 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               {DEPLOY_GUIDE_STEPS.map((step) => (
                 <div
                   key={step.step}
-                  className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-start gap-3"
+                  className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/50 flex items-start gap-3"
                 >
-                  <div className="w-6 h-6 rounded-lg bg-slate-900 text-white font-bold text-xs flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <div className="w-6 h-6 rounded-lg bg-slate-900 dark:bg-emerald-600 text-white font-bold text-xs flex items-center justify-center flex-shrink-0 mt-0.5">
                     {step.step}
                   </div>
                   <div>
-                    <h4 className="font-bold text-xs sm:text-sm text-slate-900">
+                    <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-slate-100">
                       {step.title}
                     </h4>
-                    <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
                       {step.desc}
                     </p>
                   </div>
                 </div>
               ))}
 
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-                <span className="font-bold">💡 เคล็ดลับ:</span> เมื่อสร้างไฟล์ <b>Code.gs</b> และไฟล์ <b>Index.html</b> ใน Apps Script ครบแล้ว ตอน Deploy ให้เลือก <b>Who has access</b> เป็น <b>"Anyone"</b> คุณจะได้ URL หน้าเว็บที่เข้าใช้งานได้จากทุกที่ทันที
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                <span className="font-bold">💡 </span>
+                {t('sheetsModal.guideTip')}
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="p-3.5 bg-slate-50 border-t border-slate-100 flex justify-end">
+        <div className="p-3.5 bg-slate-50 dark:bg-slate-950/50 border-t border-slate-100 dark:border-slate-800 flex justify-end">
           <button
+            type="button"
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-slate-700 transition-colors cursor-pointer"
+            className={`px-4 py-1.5 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${FOCUS_RING}`}
           >
-            ปิด
+            {t('common.close')}
           </button>
         </div>
       </div>
     </div>
   );
-};
+});
+
+GoogleSheetsModal.displayName = 'GoogleSheetsModal';

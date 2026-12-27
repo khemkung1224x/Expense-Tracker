@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
+import { useI18n } from '../lib/i18n';
+import { useTheme } from '../lib/theme';
 
 interface DataPoint {
   label: string;
@@ -40,25 +42,30 @@ const PALETTES = {
   ],
 };
 
-export const DonutChart: React.FC<DonutChartProps> = ({
+export const DonutChart: React.FC<DonutChartProps> = React.memo(({
   title,
   data,
-  emptyMessage = 'ไม่มีข้อมูลในกลุ่มนี้',
+  emptyMessage,
   type,
 }) => {
+  const { language, t } = useI18n();
+  const { isDark } = useTheme();
+  const locale = language === 'th' ? 'th-TH' : 'en-US';
   const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
 
-  const entries = Object.entries(data)
-    .filter(([_, val]) => val > 0)
-    .sort((a, b) => b[1] - a[1]);
-  const total = entries.reduce((acc, [_, val]) => acc + val, 0);
-
-  const colors = PALETTES[type];
-  const chartData: DataPoint[] = entries.map(([label, value], idx) => ({
-    label,
-    value,
-    color: colors[idx % colors.length],
-  }));
+  const { chartData, total } = useMemo(() => {
+    const entries = Object.entries(data)
+      .filter(([, val]) => val > 0)
+      .sort((a, b) => b[1] - a[1]);
+    const sum = entries.reduce((acc, [, val]) => acc + val, 0);
+    const colors = PALETTES[type];
+    const points: DataPoint[] = entries.map(([label, value], idx) => ({
+      label,
+      value,
+      color: colors[idx % colors.length],
+    }));
+    return { chartData: points, total: sum };
+  }, [data, type]);
 
   // SVG parameters
   const size = 200;
@@ -71,16 +78,16 @@ export const DonutChart: React.FC<DonutChartProps> = ({
 
   if (total === 0 || chartData.length === 0) {
     return (
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-        <h4 className="font-bold text-slate-800 mb-4 text-sm flex items-center justify-between">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors">
+        <h4 className="font-bold text-slate-800 dark:text-slate-100 mb-4 text-sm flex items-center justify-between">
           <span>{title}</span>
-          <span className="text-xs text-slate-400 font-normal">฿0.00</span>
+          <span className="text-xs text-slate-400 dark:text-slate-500 font-normal">฿0.00</span>
         </h4>
-        <div className="flex flex-col items-center justify-center h-44 text-slate-400 text-xs">
-          <div className="w-12 h-12 rounded-full border-2 border-dashed border-slate-200 flex items-center justify-center mb-2 text-slate-300">
+        <div className="flex flex-col items-center justify-center h-44 text-slate-400 dark:text-slate-500 text-xs">
+          <div className="w-12 h-12 rounded-full border-2 border-dashed border-slate-200 dark:border-slate-700 flex items-center justify-center mb-2 text-slate-300 dark:text-slate-600">
             —
           </div>
-          <p>{emptyMessage}</p>
+          <p>{emptyMessage ?? t('charts.noData')}</p>
         </div>
       </div>
     );
@@ -89,36 +96,45 @@ export const DonutChart: React.FC<DonutChartProps> = ({
   const activeItem = hoveredIndex !== null ? chartData[hoveredIndex] : null;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+    <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors">
       <div className="flex items-center justify-between mb-4">
-        <h4 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+        <h4 className="font-bold text-slate-900 dark:text-slate-100 text-sm flex items-center gap-2">
           <span
             className={`w-2.5 h-2.5 rounded-full ${
               type === 'income' ? 'bg-emerald-500' : 'bg-rose-500'
             }`}
+            aria-hidden="true"
           />
           {title}
         </h4>
         <span
           className={`text-sm font-bold ${
-            type === 'income' ? 'text-emerald-600' : 'text-rose-600'
+            type === 'income'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-rose-600 dark:text-rose-400'
           }`}
         >
-          ฿{total.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+          ฿{total.toLocaleString(locale, { minimumFractionDigits: 2 })}
         </span>
       </div>
 
       <div className="flex flex-col sm:flex-row items-center gap-6">
         {/* SVG Donut */}
         <div className="relative flex-shrink-0" style={{ width: size, height: size }}>
-          <svg width={size} height={size} className="transform -rotate-90">
+          <svg
+            width={size}
+            height={size}
+            className="transform -rotate-90"
+            role="img"
+            aria-label={`${title}: ฿${total.toLocaleString(locale, { minimumFractionDigits: 2 })}`}
+          >
             {/* Background track */}
             <circle
               cx={center}
               cy={center}
               r={radius}
               fill="transparent"
-              stroke="#F1F5F9"
+              stroke={isDark ? '#1E293B' : '#F1F5F9'}
               strokeWidth={strokeWidth}
             />
             {/* Slices */}
@@ -150,15 +166,15 @@ export const DonutChart: React.FC<DonutChartProps> = ({
 
           {/* Center Info */}
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-3 pointer-events-none">
-            <span className="text-[11px] text-slate-500 font-medium">
-              {activeItem ? activeItem.label : 'สัดส่วนรวม'}
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate max-w-[110px]">
+              {activeItem ? activeItem.label : t('charts.total')}
             </span>
-            <span className="text-sm font-bold text-slate-900 mt-0.5 truncate max-w-[110px]">
+            <span className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5 truncate max-w-[110px]">
               {activeItem
-                ? `฿${activeItem.value.toLocaleString('th-TH')}`
-                : `${chartData.length} กลุ่ม`}
+                ? `฿${activeItem.value.toLocaleString(locale)}`
+                : `${chartData.length}`}
             </span>
-            <span className="text-[11px] font-semibold text-slate-600 mt-0.5">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 mt-0.5">
               {activeItem
                 ? `${((activeItem.value / total) * 100).toFixed(1)}%`
                 : '100%'}
@@ -167,7 +183,11 @@ export const DonutChart: React.FC<DonutChartProps> = ({
         </div>
 
         {/* Legend List */}
-        <div className="flex-1 w-full space-y-1.5 max-h-52 overflow-y-auto pr-1">
+        <div
+          className="flex-1 w-full space-y-1.5 max-h-52 overflow-y-auto pr-1"
+          role="list"
+          aria-label={title}
+        >
           {chartData.map((item, idx) => {
             const percent = ((item.value / total) * 100).toFixed(1);
             const isHovered = hoveredIndex === idx;
@@ -175,27 +195,32 @@ export const DonutChart: React.FC<DonutChartProps> = ({
             return (
               <div
                 key={item.label}
+                role="listitem"
+                tabIndex={0}
                 onMouseEnter={() => setHoveredIndex(idx)}
                 onMouseLeave={() => setHoveredIndex(null)}
-                className={`flex items-center justify-between text-xs p-1.5 rounded-lg transition-colors cursor-pointer ${
+                onFocus={() => setHoveredIndex(idx)}
+                onBlur={() => setHoveredIndex(null)}
+                className={`flex items-center justify-between text-xs p-1.5 rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
                   isHovered
-                    ? 'bg-slate-100 font-semibold'
-                    : 'hover:bg-slate-50'
+                    ? 'bg-slate-100 dark:bg-slate-800 font-semibold'
+                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
                 }`}
               >
                 <div className="flex items-center gap-2 truncate pr-2">
                   <span
                     className="w-2.5 h-2.5 rounded-full flex-shrink-0"
                     style={{ backgroundColor: item.color }}
+                    aria-hidden="true"
                   />
-                  <span className="truncate text-slate-700">
+                  <span className="truncate text-slate-700 dark:text-slate-200">
                     {item.label}
                   </span>
                 </div>
                 <div className="text-right flex-shrink-0 flex items-center gap-2">
-                  <span className="text-slate-400 text-[11px]">{percent}%</span>
-                  <span className="font-semibold text-slate-800">
-                    ฿{item.value.toLocaleString('th-TH')}
+                  <span className="text-slate-400 dark:text-slate-500 text-[11px]">{percent}%</span>
+                  <span className="font-semibold text-slate-800 dark:text-slate-100">
+                    ฿{item.value.toLocaleString(locale)}
                   </span>
                 </div>
               </div>
@@ -205,4 +230,6 @@ export const DonutChart: React.FC<DonutChartProps> = ({
       </div>
     </div>
   );
-};
+});
+
+DonutChart.displayName = 'DonutChart';

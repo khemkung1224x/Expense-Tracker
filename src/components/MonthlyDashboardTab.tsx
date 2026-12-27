@@ -1,11 +1,12 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import {
   Transaction,
   WalletType,
   WALLET_CONFIG,
 } from '../types';
-import { calculateMonthlySummary, THAI_MONTHS } from '../data/mockData';
+import { calculateMonthlySummary } from '../data/mockData';
 import { DonutChart } from './DonutChart';
+import { useI18n } from '../lib/i18n';
 import {
   TrendingUp,
   TrendingDown,
@@ -25,10 +26,18 @@ interface MonthlyDashboardTabProps {
   onDeleteTransaction: (id: string) => void;
 }
 
-export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900';
+
+const MONTH_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
+export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.memo(({
   transactions,
   onDeleteTransaction,
 }) => {
+  const { language, t } = useI18n();
+  const locale = language === 'th' ? 'th-TH' : 'en-US';
+
   const currentDate = new Date();
   const currentYear = currentDate.getFullYear();
   const [selectedMonth, setSelectedMonth] = useState<number>(
@@ -55,23 +64,25 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
   }, [transactions, currentYear, selectedYear]);
 
   // Month navigation
-  const handlePrevMonth = () => {
-    if (selectedMonth === 1) {
-      setSelectedMonth(12);
-      setSelectedYear((y) => y - 1);
-    } else {
-      setSelectedMonth((m) => m - 1);
-    }
-  };
+  const handlePrevMonth = useCallback(() => {
+    setSelectedMonth((prev) => {
+      if (prev === 1) {
+        setSelectedYear((y) => y - 1);
+        return 12;
+      }
+      return prev - 1;
+    });
+  }, []);
 
-  const handleNextMonth = () => {
-    if (selectedMonth === 12) {
-      setSelectedMonth(1);
-      setSelectedYear((y) => y + 1);
-    } else {
-      setSelectedMonth((m) => m + 1);
-    }
-  };
+  const handleNextMonth = useCallback(() => {
+    setSelectedMonth((prev) => {
+      if (prev === 12) {
+        setSelectedYear((y) => y + 1);
+        return 1;
+      }
+      return prev + 1;
+    });
+  }, []);
 
   // Calculate monthly summary
   const summary = useMemo(
@@ -95,34 +106,47 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
     [transactions, selectedMonth, selectedYear, filterCategory]
   );
 
-  const monthObj = THAI_MONTHS.find((m) => m.value === selectedMonth);
-  const monthName = monthObj ? monthObj.name : `เดือนที่ ${selectedMonth}`;
+  const allCategories = useMemo(
+    () =>
+      Object.keys({
+        ...summary.incomeByCategory,
+        ...summary.expenseByCategory,
+      }),
+    [summary.incomeByCategory, summary.expenseByCategory]
+  );
+
+  const monthName = t(`months.${selectedMonth}`);
+  const formattedYear =
+    language === 'th' ? `${selectedYear + 543}` : `${selectedYear}`;
 
   // Savings rate
-  const savingsRate =
-    summary.totalIncome > 0
-      ? Math.max(0, (summary.netBalance / summary.totalIncome) * 100)
-      : 0;
+  const savingsRate = useMemo(
+    () =>
+      summary.totalIncome > 0
+        ? Math.max(0, (summary.netBalance / summary.totalIncome) * 100)
+        : 0,
+    [summary.totalIncome, summary.netBalance]
+  );
 
   const walletsList: WalletType[] = ['SCB', 'K+', 'BAAC', 'เงินสด'];
 
   return (
     <div className="space-y-5 max-w-5xl mx-auto">
       {/* Month & Year Controller Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
-            <Calendar className="w-4 h-4 text-slate-700" />
+          <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
+            <Calendar className="w-4 h-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-              <span>แดชบอร์ดสรุปรายเดือน</span>
-              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold border border-slate-200">
-                {monthName} {selectedYear + 543}
+            <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex flex-wrap items-center gap-2">
+              <span>{t('monthly.title')}</span>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold border border-slate-200 dark:border-slate-700">
+                {monthName} {formattedYear}
               </span>
             </h2>
-            <p className="text-xs text-slate-500">
-              วิเคราะห์รายรับ-รายจ่ายและสัดส่วนกลุ่ม
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {t('monthly.subtitle')}
             </p>
           </div>
         </div>
@@ -130,21 +154,24 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
         {/* Month Selector Controls */}
         <div className="flex items-center gap-1.5 self-end sm:self-auto">
           <button
+            type="button"
             onClick={handlePrevMonth}
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
-            title="เดือนก่อนหน้า"
+            aria-label={t('monthly.prevMonth')}
+            title={t('monthly.prevMonth')}
+            className={`p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${FOCUS_RING}`}
           >
-            <ChevronLeft className="w-4 h-4" />
+            <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
 
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(Number(e.target.value))}
-            className="px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 cursor-pointer focus:outline-none focus:border-slate-400"
+            aria-label={t('annual.colMonth')}
+            className={`px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >
-            {THAI_MONTHS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.name}
+            {MONTH_NUMBERS.map((m) => (
+              <option key={m} value={m}>
+                {t(`months.${m}`)}
               </option>
             ))}
           </select>
@@ -152,21 +179,24 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
           <select
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
-            className="px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 cursor-pointer focus:outline-none focus:border-slate-400"
+            aria-label={t('annual.selectYear')}
+            className={`px-2.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 cursor-pointer ${FOCUS_RING}`}
           >
             {availableYears.map((yr) => (
               <option key={yr} value={yr}>
-                พ.ศ. {yr + 543}
+                {language === 'th' ? `พ.ศ. ${yr + 543}` : `${yr}`}
               </option>
             ))}
           </select>
 
           <button
+            type="button"
             onClick={handleNextMonth}
-            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors cursor-pointer"
-            title="เดือนถัดไป"
+            aria-label={t('monthly.nextMonth')}
+            title={t('monthly.nextMonth')}
+            className={`p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors cursor-pointer ${FOCUS_RING}`}
           >
-            <ChevronRight className="w-4 h-4" />
+            <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -174,64 +204,74 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
       {/* 3 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         {/* Total Income */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              รายรับรวม (Total Income)
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('monthly.totalIncome')}
             </span>
-            <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
-              <ArrowDownRight className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <ArrowDownRight className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-emerald-600">
-            ฿{summary.totalIncome.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+          <div className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            ฿{summary.totalIncome.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
-          <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1 font-medium">
-            <TrendingUp className="w-3 h-3 text-emerald-500" />
-            <span>{Object.keys(summary.incomeByCategory).length} กลุ่มรายรับ</span>
+          <div className="mt-2 text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-1 font-medium">
+            <TrendingUp className="w-3 h-3 text-emerald-500" aria-hidden="true" />
+            <span>
+              {t('monthly.incomeCategoriesCount', {
+                count: Object.keys(summary.incomeByCategory).length,
+              })}
+            </span>
           </div>
         </div>
 
         {/* Total Expense */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              รายจ่ายรวม (Total Expense)
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('monthly.totalExpense')}
             </span>
-            <div className="w-7 h-7 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
-              <ArrowUpRight className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+              <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
-          <div className="text-xl sm:text-2xl font-bold text-rose-600">
-            ฿{summary.totalExpense.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+          <div className="text-xl sm:text-2xl font-bold text-rose-600 dark:text-rose-400">
+            ฿{summary.totalExpense.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
-          <div className="mt-2 text-[11px] text-slate-400 flex items-center gap-1 font-medium">
-            <TrendingDown className="w-3 h-3 text-rose-500" />
-            <span>{Object.keys(summary.expenseByCategory).length} กลุ่มรายจ่าย</span>
+          <div className="mt-2 text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-1 font-medium">
+            <TrendingDown className="w-3 h-3 text-rose-500" aria-hidden="true" />
+            <span>
+              {t('monthly.expenseCategoriesCount', {
+                count: Object.keys(summary.expenseByCategory).length,
+              })}
+            </span>
           </div>
         </div>
 
         {/* Net Balance */}
-        <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-sm">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-5 shadow-sm transition-colors">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-semibold text-slate-500">
-              คงเหลือสุทธิ (Net Savings)
+            <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              {t('monthly.netSavings')}
             </span>
-            <div className="w-7 h-7 rounded-lg bg-slate-100 text-slate-700 flex items-center justify-center">
-              <Wallet className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center">
+              <Wallet className="w-4 h-4" aria-hidden="true" />
             </div>
           </div>
           <div
             className={`text-xl sm:text-2xl font-bold ${
-              summary.netBalance >= 0 ? 'text-slate-900' : 'text-rose-600'
+              summary.netBalance >= 0
+                ? 'text-slate-900 dark:text-slate-100'
+                : 'text-rose-600 dark:text-rose-400'
             }`}
           >
             {summary.netBalance >= 0 ? '+' : ''}฿
-            {summary.netBalance.toLocaleString('th-TH', { minimumFractionDigits: 2 })}
+            {summary.netBalance.toLocaleString(locale, { minimumFractionDigits: 2 })}
           </div>
-          <div className="mt-2 text-[11px] text-slate-500">
-            อัตราการออม:{' '}
-            <span className="font-semibold text-slate-800">
+          <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">
+            {t('monthly.savingsRate')}:{' '}
+            <span className="font-semibold text-slate-800 dark:text-slate-200">
               {savingsRate.toFixed(1)}%
             </span>
           </div>
@@ -241,28 +281,30 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
       {/* Two Donut Charts: Expense vs Income */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <DonutChart
-          title="สัดส่วนรายจ่ายแยกตามกลุ่ม"
+          title={t('monthly.expenseByCategory')}
           data={summary.expenseByCategory}
           type="expense"
-          emptyMessage="ไม่มีรายจ่ายในเดือนนี้"
+          emptyMessage={t('monthly.emptyExpense')}
         />
 
         <DonutChart
-          title="สัดส่วนรายรับแยกตามกลุ่ม"
+          title={t('monthly.incomeByCategory')}
           data={summary.incomeByCategory}
           type="income"
-          emptyMessage="ไม่มีรายรับในเดือนนี้"
+          emptyMessage={t('monthly.emptyIncome')}
         />
       </div>
 
       {/* Wallet Breakdown Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
-            <Layers className="w-4 h-4 text-slate-600" />
-            สรุปยอดแยกตามกระเป๋าตังประจำเดือน {monthName}
+          <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm flex items-center gap-2">
+            <Layers className="w-4 h-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
+            {t('monthly.walletBreakdownTitle', { month: monthName })}
           </h3>
-          <span className="text-xs text-slate-400">4 กระเป๋า</span>
+          <span className="text-xs text-slate-400 dark:text-slate-500">
+            {t('monthly.walletsCount')}
+          </span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -277,40 +319,42 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
             return (
               <div
                 key={wKey}
-                className={`p-3.5 rounded-xl border ${cfg.bgLight} ${cfg.border}`}
+                className={`p-3.5 rounded-xl border ${cfg.bgLight} dark:bg-slate-800/60 ${cfg.border} dark:border-slate-700`}
               >
                 <div className="flex items-center justify-between mb-1.5">
-                  <span className="font-bold text-xs flex items-center gap-1.5 text-slate-800">
-                    <span>{cfg.icon}</span>
+                  <span className="font-bold text-xs flex items-center gap-1.5 text-slate-800 dark:text-slate-100">
+                    <span aria-hidden="true">{cfg.icon}</span>
                     <span>{cfg.name}</span>
                   </span>
                   <span
                     className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
                       wData.balance >= 0
-                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        : 'bg-rose-100 text-rose-800 border border-rose-200'
+                        ? 'bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-rose-100 dark:bg-rose-950/70 text-rose-800 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
                     }`}
                   >
-                    {wData.balance >= 0 ? 'คงเหลือ' : 'ติดลบ'}
+                    {wData.balance >= 0
+                      ? t('monthly.positiveStatus')
+                      : t('monthly.negativeStatus')}
                   </span>
                 </div>
 
-                <div className="text-base font-bold text-slate-900 mb-2">
+                <div className="text-base font-bold text-slate-900 dark:text-slate-100 mb-2">
                   {wData.balance >= 0 ? '+' : ''}฿
-                  {wData.balance.toLocaleString('th-TH')}
+                  {wData.balance.toLocaleString(locale)}
                 </div>
 
-                <div className="text-[11px] space-y-1 pt-2 border-t border-slate-200/70 text-slate-600">
+                <div className="text-[11px] space-y-1 pt-2 border-t border-slate-200/70 dark:border-slate-700 text-slate-600 dark:text-slate-300">
                   <div className="flex justify-between">
-                    <span>รับ:</span>
-                    <span className="font-medium text-emerald-700">
-                      +฿{wData.income.toLocaleString('th-TH')}
+                    <span>{t('monthly.incomeShort')}</span>
+                    <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                      +฿{wData.income.toLocaleString(locale)}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span>จ่าย:</span>
-                    <span className="font-medium text-rose-700">
-                      -฿{wData.expense.toLocaleString('th-TH')}
+                    <span>{t('monthly.expenseShort')}</span>
+                    <span className="font-medium text-rose-700 dark:text-rose-400">
+                      -฿{wData.expense.toLocaleString(locale)}
                     </span>
                   </div>
                 </div>
@@ -321,15 +365,18 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
       </div>
 
       {/* Transactions in Selected Month */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
           <div>
-            <h3 className="font-bold text-slate-900 text-sm sm:text-base flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-slate-600" />
-              รายการทั้งหมดในเดือน {monthName} ({monthTransactions.length} รายการ)
+            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
+              <PieChart className="w-4 h-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
+              {t('monthly.allTransactionsTitle', {
+                month: monthName,
+                count: monthTransactions.length,
+              })}
             </h3>
-            <p className="text-xs text-slate-400">
-              รายละเอียดรายการรับ-จ่ายทั้งหมดของเดือน
+            <p className="text-xs text-slate-400 dark:text-slate-500">
+              {t('monthly.allTransactionsSubtitle')}
             </p>
           </div>
 
@@ -337,13 +384,11 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
           <select
             value={filterCategory}
             onChange={(e) => setFilterCategory(e.target.value)}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-white text-slate-800 focus:outline-none focus:border-slate-400"
+            aria-label={t('monthly.allCategories')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 ${FOCUS_RING}`}
           >
-            <option value="all">ทุกหมวดหมู่ (All)</option>
-            {Object.keys({
-              ...summary.incomeByCategory,
-              ...summary.expenseByCategory,
-            }).map((cat) => (
+            <option value="all">{t('monthly.allCategories')}</option>
+            {allCategories.map((cat) => (
               <option key={cat} value={cat}>
                 {cat}
               </option>
@@ -352,11 +397,11 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
         </div>
 
         {monthTransactions.length === 0 ? (
-          <div className="text-center py-8 text-slate-400 text-xs">
-            ไม่มีรายการบันทึกในเดือนนี้
+          <div className="text-center py-8 text-slate-400 dark:text-slate-500 text-xs">
+            {t('monthly.emptyMonth')}
           </div>
         ) : (
-          <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto pr-1">
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto pr-1">
             {monthTransactions.map((tx) => {
               const wCfg = WALLET_CONFIG[tx.wallet] || WALLET_CONFIG['เงินสด'];
               const isIncome = tx.type === 'income';
@@ -364,22 +409,23 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
               return (
                 <div
                   key={tx.id}
-                  className="py-2.5 flex items-center justify-between gap-3 px-2 hover:bg-slate-50 rounded-lg transition-colors"
+                  className="py-2.5 flex items-center justify-between gap-3 px-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-lg transition-colors"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
                       className={`w-2 h-2 rounded-full flex-shrink-0 ${
                         isIncome ? 'bg-emerald-500' : 'bg-rose-500'
                       }`}
+                      aria-hidden="true"
                     />
                     <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                      <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
                         {tx.title}
                       </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
                         <span>{tx.date}</span>
                         <span>•</span>
-                        <span className="text-slate-600">
+                        <span className="text-slate-600 dark:text-slate-300">
                           {tx.category}
                         </span>
                         <span>•</span>
@@ -393,11 +439,13 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
                   <div className="flex items-center gap-2.5 flex-shrink-0">
                     <span
                       className={`text-xs sm:text-sm font-bold ${
-                        isIncome ? 'text-emerald-600' : 'text-rose-600'
+                        isIncome
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
                       }`}
                     >
                       {isIncome ? '+' : '-'}฿
-                      {tx.amount.toLocaleString('th-TH', {
+                      {tx.amount.toLocaleString(locale, {
                         minimumFractionDigits: 2,
                       })}
                     </span>
@@ -410,26 +458,27 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
                             onDeleteTransaction(tx.id);
                             setDeleteConfirmId(null);
                           }}
-                          className="px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer"
+                          className={`px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer ${FOCUS_RING}`}
                         >
-                          ยืนยัน
+                          {t('common.confirm')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setDeleteConfirmId(null)}
-                          className="px-2 py-0.5 text-xs bg-slate-200 hover:bg-slate-300 text-slate-700 rounded cursor-pointer"
+                          className={`px-2 py-0.5 text-xs bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded cursor-pointer ${FOCUS_RING}`}
                         >
-                          ยกเลิก
+                          {t('common.cancel')}
                         </button>
                       </div>
                     ) : (
                       <button
                         type="button"
                         onClick={() => setDeleteConfirmId(tx.id)}
-                        title="ลบรายการ"
-                        className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
+                        title={t('common.delete')}
+                        aria-label={`${t('common.delete')}: ${tx.title}`}
+                        className={`text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer ${FOCUS_RING}`}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -441,4 +490,6 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = ({
       </div>
     </div>
   );
-};
+});
+
+MonthlyDashboardTab.displayName = 'MonthlyDashboardTab';
