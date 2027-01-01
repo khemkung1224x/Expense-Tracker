@@ -241,13 +241,27 @@ export function saveStoredTransactions(transactions: Transaction[]): void {
   }
 }
 
+export function clearStoredTransactions(): void {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (e) {
+    console.error('Failed to clear transactions from localStorage', e);
+  }
+}
+
+/**
+ * Returns the active Google Apps Script Web App URL.
+ * Prioritizes the user's browser-local setting (localStorage) so each user can
+ * connect their own Google Sheet even on a shared deployment.
+ * Falls back to VITE_GOOGLE_APPS_SCRIPT_URL only when no local preference is set.
+ */
 export function getStoredWebAppUrl(): string {
   try {
-    const envUrl = (import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || '').trim();
-    if (envUrl) {
-      return envUrl;
+    const stored = localStorage.getItem(WEBAPP_URL_KEY);
+    if (stored !== null) {
+      return stored.trim();
     }
-    return localStorage.getItem(WEBAPP_URL_KEY) || '';
+    return (import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || '').trim();
   } catch {
     return '';
   }
@@ -255,6 +269,10 @@ export function getStoredWebAppUrl(): string {
 
 export function isEnvWebAppUrl(): boolean {
   try {
+    const hasLocalPreference = localStorage.getItem(WEBAPP_URL_KEY) !== null;
+    if (hasLocalPreference) {
+      return false;
+    }
     return Boolean((import.meta.env.VITE_GOOGLE_APPS_SCRIPT_URL || '').trim());
   } catch {
     return false;

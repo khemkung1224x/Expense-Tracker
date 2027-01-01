@@ -19,6 +19,7 @@ import {
   AlertCircle,
   FileSpreadsheet,
   FileCode,
+  Unlink,
 } from 'lucide-react';
 
 interface GoogleSheetsModalProps {
@@ -151,7 +152,19 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
     onSaveWebAppUrl(inputUrl);
     setTestStatus({
       status: 'idle',
-      message: t('sheetsModal.urlSavedInline'),
+      message: inputUrl.trim()
+        ? t('sheetsModal.urlSavedInline')
+        : t('sheetsModal.urlDisconnectedInline'),
+    });
+  };
+
+  // Disconnect Sheet & clear local cache
+  const handleDisconnect = () => {
+    setInputUrl('');
+    onSaveWebAppUrl('');
+    setTestStatus({
+      status: 'idle',
+      message: t('sheetsModal.urlDisconnectedInline'),
     });
   };
 
@@ -381,6 +394,17 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = React.memo(({
                   />
                   <span>{t('sheetsModal.syncNow')}</span>
                 </button>
+
+                {webAppUrl.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleDisconnect}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/80 transition-colors flex items-center gap-1.5 cursor-pointer ${FOCUS_RING}`}
+                  >
+                    <Unlink className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t('sheetsModal.disconnect')}</span>
+                  </button>
+                )}
               </div>
 
               {/* Status Box */}

@@ -8,6 +8,7 @@ import { Transaction } from './types';
 import {
   loadStoredTransactions,
   saveStoredTransactions,
+  clearStoredTransactions,
   getStoredWebAppUrl,
   saveStoredWebAppUrl,
 } from './data/mockData';
@@ -386,18 +387,38 @@ function AppContent() {
   );
 
   /**
-   * 4. Handle Save Web App URL
+   * 4. Handle Save / Disconnect Web App URL
    */
   const handleSaveWebAppUrl = useCallback(
     (url: string) => {
-      setWebAppUrl(url);
-      saveStoredWebAppUrl(url);
-      addToast('success', t('toasts.urlSaved'));
-      if (url.trim()) {
-        void syncTransactionsFromSheets(url, true, true);
+      const trimmed = url.trim();
+      const previousUrl = webAppUrl.trim();
+      const isChangingSheet = trimmed !== previousUrl;
+
+      if (resyncTimerRef.current) {
+        clearTimeout(resyncTimerRef.current);
+        resyncTimerRef.current = null;
+      }
+      // Invalidate any in-flight sync from the previous sheet
+      syncRequestIdRef.current += 1;
+
+      setWebAppUrl(trimmed);
+      saveStoredWebAppUrl(trimmed);
+
+      if (isChangingSheet) {
+        clearStoredTransactions();
+        dispatch({ type: 'SET_TRANSACTIONS', payload: [] });
+      }
+
+      if (trimmed) {
+        setHasInitialSynced(true);
+        addToast('success', t('toasts.urlSaved'));
+        void syncTransactionsFromSheets(trimmed, true, true);
+      } else {
+        addToast('info', t('toasts.urlDisconnected'));
       }
     },
-    [addToast, syncTransactionsFromSheets, t]
+    [webAppUrl, addToast, syncTransactionsFromSheets, t]
   );
 
   /**

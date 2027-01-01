@@ -4,6 +4,11 @@ import { render, screen, within, fireEvent, waitFor } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import { resetCircuitBreaker } from '../lib/fetchTransactionsFromSheets';
+import {
+  getStoredWebAppUrl,
+  isEnvWebAppUrl,
+  saveStoredWebAppUrl,
+} from '../data/mockData';
 
 const TEST_SHEETS_URL = 'https://script.google.com/macros/s/test-sheet/exec';
 const TEST_SHEETS_URL_2 = 'https://script.google.com/macros/s/test-sheet-2/exec';
@@ -17,6 +22,7 @@ describe('App integration flow', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('adds a transaction via EntryFormTab, shows it in recent transactions and Monthly Dashboard, and supports Undo/Redo via keyboard shortcuts (with no Navbar Undo/Redo buttons)', async () => {
@@ -330,5 +336,74 @@ describe('App integration flow', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.getByText('รายการล่าสุด')).toBeInTheDocument();
     expect(screen.queryByText('รายการเก่าที่ตอบช้า')).not.toBeInTheDocument();
+  });
+
+  it('BYO Sheets: prioritizes localStorage Web App URL over VITE_GOOGLE_APPS_SCRIPT_URL and preserves explicit disconnect', () => {
+    vi.stubEnv('VITE_GOOGLE_APPS_SCRIPT_URL', TEST_SHEETS_URL);
+
+    // No local preference yet -> falls back to env URL
+    expect(getStoredWebAppUrl()).toBe(TEST_SHEETS_URL);
+    expect(isEnvWebAppUrl()).toBe(true);
+
+    // User saves their own Sheet URL -> overrides env URL
+    saveStoredWebAppUrl(TEST_SHEETS_URL_2);
+    expect(getStoredWebAppUrl()).toBe(TEST_SHEETS_URL_2);
+    expect(isEnvWebAppUrl()).toBe(false);
+
+    // User explicitly disconnects -> stays disconnected instead of reverting to env URL
+    saveStoredWebAppUrl('');
+    expect(getStoredWebAppUrl()).toBe('');
+    expect(isEnvWebAppUrl()).toBe(false);
+  });
+
+  it('BYO Sheets: disconnecting in GoogleSheetsModal clears local transactions cache and disconnects sheet', async () => {
+    localStorage.setItem('EXPENSE_TRACKER_APPS_SCRIPT_URL', TEST_SHEETS_URL);
+
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        success: true,
+        transactions: [
+          {
+            id: 'tx-private-1',
+            date: '2026-12-27',
+            type: 'expense',
+            title: 'รายการส่วนตัว',
+            amount: 450,
+            category: 'อาหาร',
+            wallet: 'SCB',
+          },
+        ],
+      }),
+    } as Response);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByText('รายการส่วนตัว')).toBeInTheDocument();
+
+    const sheetsButton = screen.getByRole('button', {
+      name: 'ตั้งค่า Google Sheets',
+    });
+    await user.click(sheetsButton);
+
+    const dialog = screen.getByRole('dialog');
+    const disconnectButton = within(dialog).getByRole('button', {
+      name: 'ตัดการเชื่อมต่อ',
+    });
+    await user.click(disconnectButton);
+
+    expect(localStorage.getItem('EXPENSE_TRACKER_APPS_SCRIPT_URL')).toBe('');
+    expect(
+      within(dialog).queryByRole('button', { name: 'ตัดการเชื่อมต่อ' })
+    ).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+
+    await waitFor(() => {
+      expect(screen.queryByText('รายการส่วนตัว')).not.toBeInTheDocument();
+      expect(screen.getByText('รวม 0 รายการ')).toBeInTheDocument();
+    });
   });
 });
