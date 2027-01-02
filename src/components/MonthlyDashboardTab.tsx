@@ -6,6 +6,7 @@ import {
 } from '../types';
 import { calculateMonthlySummary } from '../data/mockData';
 import { DonutChart } from './DonutChart';
+import { MonthlyCalendarSection } from './MonthlyCalendarSection';
 import { AnimatedNumber } from './SlidingPillTabs';
 import { useI18n } from '../lib/i18n';
 import { useInView } from '../lib/motion';
@@ -20,7 +21,6 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   PieChart,
-  Trash2,
 } from 'lucide-react';
 
 interface MonthlyDashboardTabProps {
@@ -50,7 +50,6 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
     year: currentYear,
   }));
   const [filterCategory, setFilterCategory] = useState<string>('all');
-  const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
   const availableYears = useMemo(() => {
     const yearSet = new Set<number>([
@@ -466,133 +465,18 @@ export const MonthlyDashboardTab: React.FC<MonthlyDashboardTabProps> = React.mem
           </div>
         </div>
 
-        {/* Transactions in Selected Month */}
-        <div
-          style={staggerStyle(7)}
-          className="animate-stagger-card bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm transition-colors"
-        >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <div>
-            <h3 className="font-bold text-slate-900 dark:text-slate-100 text-sm sm:text-base flex items-center gap-2">
-              <PieChart className="w-4 h-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
-              {t('monthly.allTransactionsTitle', {
-                month: monthName,
-                count: monthTransactions.length,
-              })}
-            </h3>
-            <p className="text-xs text-slate-400 dark:text-slate-500">
-              {t('monthly.allTransactionsSubtitle')}
-            </p>
-          </div>
-
-          {/* Category Filter */}
-          <select
-            value={filterCategory}
-            onChange={(e) => setFilterCategory(e.target.value)}
-            aria-label={t('monthly.allCategories')}
-            className={`px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 ${FOCUS_RING}`}
-          >
-            <option value="all">{t('monthly.allCategories')}</option>
-            {allCategories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {monthTransactions.length === 0 ? (
-          <div className="text-center py-8 text-slate-400 dark:text-slate-500 text-xs">
-            {t('monthly.emptyMonth')}
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 max-h-80 overflow-y-auto pr-1">
-            {monthTransactions.map((tx) => {
-              const wCfg = WALLET_CONFIG[tx.wallet] || WALLET_CONFIG['เงินสด'];
-              const isIncome = tx.type === 'income';
-
-              return (
-                <div
-                  key={tx.id}
-                  className="py-2.5 flex items-center justify-between gap-3 px-2 hover-table-row rounded-lg"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span
-                      className={`w-2 h-2 rounded-full flex-shrink-0 ${
-                        isIncome ? 'bg-emerald-500' : 'bg-rose-500'
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {tx.title}
-                      </div>
-                      <div className="flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500">
-                        <span>{tx.date}</span>
-                        <span>•</span>
-                        <span className="text-slate-600 dark:text-slate-300">
-                          {tx.category}
-                        </span>
-                        <span>•</span>
-                        <span className={`px-1.5 py-0.2 rounded font-semibold text-[10px] ${wCfg.badgeBg}`}>
-                          {wCfg.name}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 flex-shrink-0">
-                    <span
-                      className={`text-xs sm:text-sm font-bold ${
-                        isIncome
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {isIncome ? '+' : '-'}฿
-                      {tx.amount.toLocaleString(locale, {
-                        minimumFractionDigits: 2,
-                      })}
-                    </span>
-
-                    {deleteConfirmId === tx.id ? (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onDeleteTransaction(tx.id);
-                            setDeleteConfirmId(null);
-                          }}
-                          className={`px-2 py-0.5 text-xs bg-rose-600 hover:bg-rose-700 text-white rounded font-medium cursor-pointer ${FOCUS_RING}`}
-                        >
-                          {t('common.confirm')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteConfirmId(null)}
-                          className={`px-2 py-0.5 text-xs bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 rounded cursor-pointer ${FOCUS_RING}`}
-                        >
-                          {t('common.cancel')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmId(tx.id)}
-                        title={t('common.delete')}
-                        aria-label={`${t('common.delete')}: ${tx.title}`}
-                        className={`text-slate-400 dark:text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer ${FOCUS_RING}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-        </div>
+        {/* Transactions in Selected Month (Calendar & List View) */}
+        <MonthlyCalendarSection
+          year={selectedYear}
+          month={selectedMonth}
+          monthName={monthName}
+          transactions={monthTransactions}
+          allCategories={allCategories}
+          filterCategory={filterCategory}
+          onFilterCategoryChange={setFilterCategory}
+          onDeleteTransaction={onDeleteTransaction}
+          staggerStyle={staggerStyle(7)}
+        />
       </div>
     </div>
   );
